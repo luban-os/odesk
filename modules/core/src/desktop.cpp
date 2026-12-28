@@ -5,6 +5,10 @@ import odesk.picture;
 import openhal.link.talk;
 import opensal.keys;
 import osal.letters;
+import openkal.conn;
+import openkal.fs;
+import openkal.timeout;
+import openkal.types;
 
 namespace odesk {
 
@@ -118,6 +122,14 @@ struct Desktop::State {
     std::optional<Hand>                     hand;
     bool                                    pointing { false };            // there is a pointer: somebody has moved one
     std::vector<Event>                      told_at;                       // where it is, as the one beneath it was told last
+
+    // ── where programs come in ──
+    struct Listens {
+        std::string        path;
+        Run                run;
+        std::jthread       thread;                                         // which ends when it is asked to, and somebody comes
+    };
+    std::vector<std::unique_ptr<Listens>> listens;
 
     // ── the picture ──
     struct Own { std::uint32_t number { 0 }; std::shared_ptr<link::Shared> memory; std::int32_t width { 0 }; std::vector<Rect> stale; };
@@ -1074,7 +1086,78 @@ std::expected<std::unique_ptr<Desktop>, std::string> Desktop::upon(const osal::R
     return desktop;
 }
 
+namespace {
+
+// A name in a directory, as openkal says one.
+struct Named {
+    link::Held  directory;
+    std::string name;
+    kal_place   place() const { return kal::conn::at(kal_dir{directory.directory()}, name.data(), name.size()); }
+};
+std::optional<Named> named(const std::filesystem::path& path) {
+    const auto directory = std::filesystem::absolute(path).parent_path().generic_string();
+    const auto at        = kal::fs::locate(directory.data(), directory.size());
+    const auto rest      = at.rest >= directory.size() ? std::string_view{"."} : std::string_view{directory}.substr(at.rest);
+    kal_dir    in{};
+    if (at.base.h == 0 || kal_fs_open_dir(at.base, rest.data(), rest.size(), &in) != kal_ok) return std::nullopt;
+    return Named{link::Held{kal_handle{kal::kind::dir, in.h}}, path.filename().generic_string()};
+}
+
+}  // namespace
+
+std::expected<void, std::string> Desktop::listen(const std::filesystem::path& path, Run run) {
+    const auto at = named(path);
+    if (!at) return std::unexpected(std::format("there is no directory for `{}`", path.generic_string()));
+    if (link::meet(path.generic_string())) return std::unexpected(std::format("somebody listens at `{}`", path.generic_string()));
+    const auto place = at->place();
+    // A name left behind by one that has ended is nobody's.
+    (void)kal_fs_remove(kal_dir{at->directory.directory()}, at->name.data(), at->name.size());
+    kal_listener listener{};
+    if (kal_conn_listen(kal::conn::messages_with_handles.bits, &place, &listener) != kal_ok) return std::unexpected(std::format("nobody can listen at `{}`", path.generic_string()));
+    auto made = std::make_unique<State::Listens>(path.generic_string(), run);
+    made->thread = std::jthread{[this, run = std::move(run), held = link::Held{kal_handle{kal::kind::listener, listener.h}}, listener](std::stop_token ends) {
+        while (!ends.stop_requested()) {
+            kal_conn come{};
+            const auto met = kal_timeout_accept(listener, 5'000'000'000ull, &come);
+            if (met == kal_err_again) continue;
+            if (met != kal_ok) return;
+            auto end = std::make_shared<link::End>(come.h);
+            if (!ends.stop_requested()) admit(std::move(end), run);
+        }
+    }};
+    const State::Holding held{*state_};
+    state_->listens.push_back(std::move(made));
+    ++state_->version;
+    return {};
+}
+
+bool Desktop::listens_no_more(const std::filesystem::path& path) {
+    std::unique_ptr<State::Listens> gone;
+    {
+        const State::Holding held{*state_};
+        const auto found = std::ranges::find(state_->listens, path.generic_string(), &State::Listens::path);
+        if (found == state_->listens.end()) return false;
+        gone = std::move(*found);
+        state_->listens.erase(found);
+        ++state_->version;
+    }
+    gone->thread.request_stop();
+    (void)link::meet(gone->path);                                          // it waits for somebody
+    gone->thread.join();
+    if (const auto at = named(path)) (void)kal_fs_remove(kal_dir{at->directory.directory()}, at->name.data(), at->name.size());
+    return true;
+}
+
 Desktop::~Desktop() {
+    for (;;) {
+        std::string path;
+        {
+            const std::lock_guard held{state_->mutex};
+            if (state_->listens.empty()) break;
+            path = state_->listens.back()->path;
+        }
+        listens_no_more(path);
+    }
     std::vector<std::unique_ptr<Program>> all;
     {
         const std::lock_guard held{state_->mutex};
@@ -1160,7 +1243,8 @@ std::uint64_t Desktop::version() const {
 Facts Desktop::facts() const {
     auto& state = *state_;
     const std::lock_guard held{state.mutex};
-    Facts out{.version = state.version, .view = std::string(openwx::name(state.plane.view())), .camera = state.plane.camera(), .workspaces = {}, .windows = {}, .programs = {}};
+    Facts out{.version = state.version, .view = std::string(openwx::name(state.plane.view())), .camera = state.plane.camera(), .workspaces = {}, .windows = {}, .programs = {}, .places = {}};
+    for (const auto& each : state.listens) out.places.push_back({each->path, each->run});
     for (const auto id : state.plane.workspaces()) {
         const auto* const info = state.plane.workspace_info(id);
         if (!info) continue;

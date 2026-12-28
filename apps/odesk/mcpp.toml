@@ -1,0 +1,17 @@
+# odesk: the program of the desktop. It shows the core's own picture; a finer one is another program's, upon the same facts.
+[package]
+namespace   = "odesk"
+name        = "program"
+version     = "0.1.0"
+description = "A desktop for people and agents: several programs upon one plane, in a window or upon a screen of its own"
+license     = "Apache-2.0"
+
+[targets.odesk]
+kind = "bin"
+main = "src/main.cpp"
+
+[dependencies]
+odesk.core          = { path = "../../modules/core" }
+osal.server         = { git = "https://github.com/luban-os/osal.git", rev = "d3ee6efdd9bcd7b01c8aa6b66b28909544bec69d" }
+mcpplibs.os         = "0.4.24"
+mcpplibs.cmdline    = "0.7.0"

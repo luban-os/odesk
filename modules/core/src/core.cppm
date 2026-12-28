@@ -57,12 +57,18 @@ struct Facts {
         std::uint64_t run { 0 };
         std::string   name, actor, confined;
     };
+    // Where programs come in (`listen`): whoever does is who that place says.
+    struct Place {
+        std::string path;
+        Run         run;
+    };
     std::uint64_t          version { 0 };             // another whenever anything here is
     std::string            view;                      // "workspace" or "wuxian"
     layout::Camera         camera;
     std::vector<Workspace> workspaces;
     std::vector<Window>    windows;
     std::vector<Program>   programs;
+    std::vector<Place>     places;
 };
 
 // A picture of the text, as wide as it needs and `height` pixels high, or none: what draws the names of windows.
@@ -88,6 +94,10 @@ public:
 
     // A program at the other end is served until one of the two is gone. Its number, never given again.
     std::uint64_t admit(std::shared_ptr<osal::link::End> program, Run run);
+    // Programs that connect at this path are admitted, each as `run` says: a program started with `OPENSAL=local:<path>` does.
+    // Who may reach the path is the file system's to say; a place for each on whose behalf something runs.
+    std::expected<void, std::string> listen(const std::filesystem::path& path, Run run);
+    bool listens_no_more(const std::filesystem::path& path);    // those it admitted stay
     // Its windows go, and it is told that nothing serves it.
     bool dismiss(std::uint64_t run);
 

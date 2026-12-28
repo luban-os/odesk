@@ -396,3 +396,26 @@ UTest Desktop__APointerIsWhereItIsAtAnyDensity{"Desktop.APointerIsWhereItIsAtAny
         expect(std::abs(x - 50) < 1 && std::abs(y - 40) < 1) << std::format("at {}: {} {}, window {} {} {} {}, content {} {}", density, x, y, w.at.x, w.at.y, w.at.width, w.at.height, desk.at(1)->at.x, desk.at(1)->at.y);
     }
 }};
+
+UTest Desktop__AProgramComesInAtAPath{"Desktop.AProgramComesInAtAPath", tag{"desktop"}, [] {
+    const auto one = room();
+    const auto folder = std::filesystem::temp_directory_path() / std::format("odesk-{}", std::chrono::steady_clock::now().time_since_epoch().count());
+    std::filesystem::create_directories(folder);
+    const auto path = folder / "agent";
+    expect(!one->desktop->listen(folder / "none" / "agent", {}).has_value()) << "where there is no directory";
+    const auto listens = one->desktop->listen(path, {.name = "a run", .actor = "agent:dev", .confined = {}});
+    expect(fatal(listens.has_value())) << (listens ? "" : listens.error());
+    expect(!one->desktop->listen(path, {}).has_value()) << "and nobody else listens there";
+    {
+        const auto end = link::meet(path.generic_string());
+        expect(fatal(end.has_value()));
+        expect(sooner([&] { return one->desktop->facts().programs.size() == 1; }));
+        expect(one->desktop->facts().programs[0].actor == "agent:dev" && one->desktop->facts().places.size() == 1);
+    }
+    expect(sooner([&] { return one->desktop->facts().programs.empty(); })) << "one that says nothing and goes is gone";
+    expect(one->desktop->listens_no_more(path) && !link::meet(path.generic_string()).has_value());
+    // The name of one that ended without a word is no obstacle.
+    std::ofstream{path} << "";
+    expect(one->desktop->listen(path, {}).has_value());
+    std::filesystem::remove_all(folder);
+}};
