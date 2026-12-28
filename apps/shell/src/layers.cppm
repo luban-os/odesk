@@ -13,7 +13,7 @@
 //             participant, window, number}
 //   verbs     every operation of the desktop's catalog, by its name; `interface.open` {view}, `interface.close`,
 //             `interface.moment` {to}: the first is 0; `interface.play`: from the moment looked at to the last, or stop;
-//             `interface.dismiss` {id}: a notice
+//             `interface.dismiss` {id}: a notice, `interface.go_there` {id}: to the window it is about
 export module odesk.shell:layers;
 
 import std;

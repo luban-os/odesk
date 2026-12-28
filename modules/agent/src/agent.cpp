@@ -37,12 +37,12 @@ const Facts::Program* program_of(const Facts& facts, std::uint64_t run) {
 
 std::string json(const Facts& facts, const Window& w) {
     const auto* const program = program_of(facts, w.run);
-    std::string out = std::format(R"({{"window":{},"title":{},"program":{},"run":{},"workspace":{},"at":{},"as":"{}","shown":{},"focused":{}{})", w.id, json_text(w.title),
+    std::string out = std::format(R"({{"window":{},"title":{},"content":"title","program":{},"run":{},"workspace":{},"at":{},"as":"{}","shown":{},"focused":{}{})", w.id, json_text(w.title),
                                   json_text(program ? program->name : ""), w.run, w.workspace, rect(w.at), stands(w), w.shown, w.focused, w.held ? R"(,"held":true)" : "");
     // What lies upon it, where there is anything: a dialog, a menu.
     if (w.surfaces.size() > 1)
         out += std::format(R"(,"upon":{})", listed(w.surfaces | std::views::drop(1), [](const Facts::Surface& s) {
-            return std::format(R"({{"as":"{}","title":{},"at":{},"focused":{}}})", s.as, json_text(s.title), rect(s.at), s.typed_to);
+            return std::format(R"({{"as":"{}","title":{},"content":"title","at":{},"focused":{}}})", s.as, json_text(s.title), rect(s.at), s.typed_to);
         }));
     return out + "}";
 }
@@ -57,10 +57,10 @@ std::string json(const Facts& facts) {
     return std::format(R"({{"version":{},"view":"{}","screen":[{},{}],"camera":[{},{},{}],"current":{},"front":{},"trusted":{},"dark":{},"stopped":{},"waiting":{},"log":{},"remarks":{},"look_at":{},"workspaces":{},"windows":{},"programs":{},"places":{}}})", facts.version, facts.view, number(facts.screen.width), number(facts.screen.height), number(facts.camera.at.x),
                        number(facts.camera.at.y), number(facts.camera.zoom), current == facts.workspaces.end() ? 0 : current->id,
                        front == facts.windows.end() ? R"({"window":0,"title":"","program":""})"
-                                                    : std::format(R"({{"window":{},"title":{},"program":{}}})", front->id, json_text(front->title), json_text(program ? program->name : "")),
+                                                    : std::format(R"({{"window":{},"title":{},"content":"title","program":{}}})", front->id, json_text(front->title), json_text(program ? program->name : "")),
                        rect(facts.trusted), facts.dark, facts.stopped, facts.waiting, facts.log, facts.remarks,
                        listed(facts.look_at, [](const Facts::LookAt& l) {
-                           return std::format(R"({{"number":{},"who":{},"why":{},"window":{},"at":{},"stays":{}}})", l.number, json_text(l.who), json_text(l.why), l.window, l.at ? rect(*l.at) : "null", l.stays);
+                           return std::format(R"({{"number":{},"who":{},"why":{},"content":"reason","window":{},"at":{},"stays":{}}})", l.number, json_text(l.who), json_text(l.why), l.window, l.at ? rect(*l.at) : "null", l.stays);
                        }),
                        listed(facts.workspaces, [](const Facts::Workspace& w) {
                            return std::format(R"({{"workspace":{},"name":{},"rule":"{}","windows":{},"at":{},"current":{}}})", w.id, json_text(w.name), w.rule, w.windows, rect(w.at), w.current);
@@ -431,38 +431,31 @@ void DesktopSubject::requests(const Window& window, const Request& request, Answ
         found = std::prev(conversations_.end());
     }
     Conversation& conversation = **found;
-    const auto    number = ++conversation.last;
-    std::string   line = says.dump();
-    line = std::format(R"({{"id":{},)", number) + line.substr(1) + "\n";
-    for (std::string_view left = line; !left.empty(); left.remove_prefix(std::min(left.size(), osal::link::End::kMostBytes)))
-        if (!conversation.end->send(std::as_bytes(std::span(left.substr(0, osal::link::End::kMostBytes))))) return answer.fail(openas::error_code::failed, "the program is gone");
     conversation.used = std::chrono::steady_clock::now();
-    conversation.asked.push_back({.number = number, .records = {}, .until = conversation.used + kPatience, .answer = answer.later()});
+    const auto asked = std::make_shared<Conversation::Asked>(std::string{}, conversation.used + kPatience, answer.later());
+    const auto line = conversation.exchange.ask(says.dump(), [asked, run = conversation.run](std::string_view record, bool last) {
+        if (asked->over) return;
+        asked->records += (asked->records.empty() ? "" : ",") + std::string(record);
+        if (!last) return;
+        asked->answer.data(std::format(R"({{"run":{},"content":"program","answers":[{}]}})", run, asked->records));
+        asked->answer.result(), asked->over = true;
+    });
+    if (!line) return asked->answer.fail(openas::error_code::invalid_argument, line.error());
+    for (std::string_view left = *line; !left.empty(); left.remove_prefix(std::min(left.size(), osal::link::End::kMostBytes)))
+        if (!conversation.end->send(std::as_bytes(std::span(left.substr(0, osal::link::End::kMostBytes))))) return asked->answer.fail(openas::error_code::failed, "the program is gone");
+    conversation.asked.push_back(asked);
 }
 
-// What a program answered, each record with the request it is of; the last of a request is its result.
+// What a program answered goes to who asked; one that does not answer in time is answered for.
 void DesktopSubject::hears(Conversation& conversation) {
-    while (const auto received = conversation.inbox->next()) conversation.rest.append(reinterpret_cast<const char*>(received->bytes.data()), received->bytes.size());
-    std::size_t from = 0;
-    for (auto end = conversation.rest.find('\n'); end != std::string::npos; from = end + 1, end = conversation.rest.find('\n', from)) {
-        const std::string line = conversation.rest.substr(from, end - from);
-        const auto        record = mlibs::json::Document::parse(line, "a program's answer");
-        if (!record || !record->root().is_object()) continue;
-        const auto asked = std::ranges::find(conversation.asked, static_cast<std::uint64_t>(record->root()["re"].integer().value_or(0)), &Conversation::Asked::number);
-        if (asked == conversation.asked.end()) continue;
-        asked->records += (asked->records.empty() ? "" : ",") + line;
-        if (record->root()["kind"].text().value_or("") != "result") continue;
-        asked->answer.data(std::format(R"({{"run":{},"answers":[{}]}})", conversation.run, asked->records));
-        asked->answer.result();
-        conversation.asked.erase(asked);
-    }
-    conversation.rest.erase(0, from);
+    while (const auto received = conversation.inbox->next()) conversation.exchange.hear({reinterpret_cast<const char*>(received->bytes.data()), received->bytes.size()});
     const auto now = std::chrono::steady_clock::now();
-    std::erase_if(conversation.asked, [&](Conversation::Asked& one) {
-        if (!conversation.inbox->over() && now < one.until) return false;
-        one.answer.fail(conversation.inbox->over() ? openas::error_code::failed : openas::error_code::timeout, conversation.inbox->over() ? "the program ended the conversation" : "the program does not answer");
-        return true;
-    });
+    for (const auto& one : conversation.asked) {
+        if (one->over || (!conversation.inbox->over() && now < one->until)) continue;
+        one->answer.fail(conversation.inbox->over() ? openas::error_code::failed : openas::error_code::timeout, conversation.inbox->over() ? "the program ended the conversation" : "the program does not answer");
+        one->over = true;
+    }
+    std::erase_if(conversation.asked, [](const auto& one) { return one->over; });
 }
 
 void DesktopSubject::poll() {
@@ -486,7 +479,7 @@ std::optional<std::chrono::steady_clock::time_point> DesktopSubject::next() cons
     const auto by = [&](std::chrono::steady_clock::time_point until) { first = first ? std::min(*first, until) : until; };
     for (const auto& one : waits_) by(one.until);
     for (const auto& one : conversations_)
-        for (const auto& asked : one->asked) by(asked.until);
+        for (const auto& asked : one->asked) by(asked->until);
     return first;
 }
 

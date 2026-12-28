@@ -36,7 +36,7 @@ export default defineView({
                     { type: "text", id: at("each.text"), props: { text: { expr: "each.text" }, style: "caption", color: "text", max_lines: 3 } },
                   ],
                 },
-                { if: "each.window > 0", then: [{ type: "button", id: at("each.show"), props: { text: say("show"), shrink: 0 }, on: { activated: [{ verb: "desktop.focus", args: { window: "each.window" } }, { verb: "interface.dismiss", args: { id: "each.id" } }] } }] },
+                { if: "each.window > 0", then: [{ type: "button", id: at("each.show"), props: { text: say("show"), shrink: 0 }, on: { activated: [{ verb: "interface.go_there", args: { id: "each.id" } }] } }] },
                 button("each.close", say("close"), [{ verb: "interface.dismiss", args: { id: "each.id" } }], "close"),
               ],
             },

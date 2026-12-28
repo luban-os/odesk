@@ -170,10 +170,17 @@ UTest Shell__WhatAnAgentAsksThePersonToLookAt{"Shell.WhatAnAgentAsksThePersonToL
     expect(table.desk.times(R"("op":"desktop.focus")") == 1 && table.desk.times(R"("op":"desktop.looked","number":4)") == 1);
     asks(3, "[]");
     expect(!table.shows("Two dates do not agree") && table.over.pixels().at(460, 57).a == 0);
+    // What is not taken back is asked about here, and the desktop is told that they said yes.
+    const auto* const closes = omui::palette::command_set("desktop").find("desktop.close");
+    expect(fatal(closes != nullptr));
+    expect(!omui::palette::command_set("desktop").run(*closes, Value{}.set("window", 1), {}, {}).ok) << "it asks first";
+    expect(omui::palette::command_set("desktop").run(*closes, Value{}.set("window", 1), "yes", {}).ok);
+    expect(table.desk.asked.back().contains(R"("op":"desktop.close")") && table.desk.asked.back().contains(R"("answer":"yes")")) << table.desk.asked.back();
     // Something said to whoever works here is a remark at the window in front.
     auto&       set = omui::palette::command_set("desktop");
     const auto* remark = set.find("remark");
-    expect(fatal(remark != nullptr) && remark->title.contains("A letter")) << (remark ? remark->title : "");
+    expect(fatal(remark != nullptr));
+    expect(remark->title.contains("A letter")) << remark->title;
     expect(set.run(*remark, Value{}.set("text", std::string("The second is right")), {}, {}).ok);
     expect(table.desk.times(R"("op":"annotate","subject":"desktop","at":"window/1","text":"The second is right")") == 1) << table.desk.asked.back();
 }};

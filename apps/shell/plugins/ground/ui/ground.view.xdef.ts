@@ -28,7 +28,8 @@ export default defineView({
                   then: [
                     words("time", { expr: "time.text" }, { style: "display", color: "text" }),
                     words("name", { expr: "place.name == '' ? tr('ground.workspace', {'number': place.workspace}) : place.name" }, { style: "label" }),
-                    { type: "row", id: at("begin"), props: { gap: 6, align: "center", margin_top: 18 }, children: [{ type: "box", id: at("begin.keys"), props: { padding_x: 7, padding_y: 2, radius: 5, border_width: 1, border_color: "border" }, children: [words("begin.keys.words", say("keys"))] }, words("begin.words", say("begin"))] },
+                    { type: "box", id: at("gap"), props: { height: 12 } },
+                    { type: "row", id: at("begin"), props: { gap: 6, align: "center" }, children: [{ type: "box", id: at("begin.keys"), props: { padding_x: 7, padding_y: 2, radius: 5, border_width: 1, border_color: "border" }, children: [words("begin.keys.words", say("keys"))] }, words("begin.words", say("begin"))] },
                   ],
                 },
               ],

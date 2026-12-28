@@ -6,6 +6,7 @@ import meng.agent;
 import meng.agent.control;
 import mlibs.layout;
 import mlibs.quote;
+import mrender.vector;
 import openas;
 import omui.theme;
 import omui.theme.compact;
@@ -109,6 +110,14 @@ struct Interface::State {
         if (std::erase_if(notices, [&](const Row& each) { return each.key == id; })) return shows_notices();
         if (constexpr std::string_view kLookAt = "look-at-"; desk && id.starts_with(kLookAt)) desk->ask(std::format(R"({{"op":"desktop.looked","number":{}}})", id.substr(kLookAt.size())));
     }
+    // To the window a notice is about; it was looked at then.
+    void goes_there(std::string_view id) {
+        each_look_at([&](const Value& one) {
+            const auto window = static_cast<std::int64_t>(number_of(one, "window"));
+            if (window > 0 && id == std::format("look-at-{}", static_cast<std::int64_t>(number_of(one, "number")))) asks("desktop.focus", Value{}.set("window", window));
+        });
+        dismisses(id);
+    }
     void each_look_at(const auto& does) const {
         if (const auto* const all = facts.all.get("look_at"); all && all->list())
             for (const auto& each : *all->list()) does(each);
@@ -142,8 +151,10 @@ struct Interface::State {
 
     // ── what is asked ──
 
-    void asks(std::string_view operation, const Value& args) {
+    // `answered`: what cannot be taken back was asked about here, and they said yes (openas §3.2).
+    void asks(std::string_view operation, Value args, bool answered = false) {
         if (!desk) return;
+        if (answered) args.set("answer", std::string("yes"));
         const std::string given = args.map() ? args.json() : std::string("{}");
         if (standing(std::string(open.peek().as_string()), "find")) opens({});    // found, and done
         std::string       line = given.size() > 2 ? std::format(R"({{"op":{},{})", mlibs::quote::json(operation), given.substr(1)) : std::format(R"({{"op":{}}})", mlibs::quote::json(operation));
@@ -174,7 +185,8 @@ struct Interface::State {
             omui::VerbDesc what = omui::verb_of(entry, std::string(entry.operation.effect == openas::Effect::read || entry.operation.effect == openas::Effect::reversible ? "" : entry.summary));
             what.person = true;
             const std::string name(entry.operation.name);
-            if (const auto added = runtime.verbs().add(std::move(what), [this, name](const Value& args) -> omui::VerbResult { return asks(name, args), Value{}; }); !added) trouble(added.error().text());
+            const bool        asks_first = entry.operation.effect == openas::Effect::irreversible || entry.operation.effect == openas::Effect::external;
+            if (const auto added = runtime.verbs().add(std::move(what), [this, name, asks_first](const Value& args) -> omui::VerbResult { return asks(name, args, asks_first), Value{}; }); !added) trouble(added.error().text());
         }
         (void)runtime.verbs().add({.name = "interface.open", .summary = "Open a view of the interface, or shut it where it is open", .effect = omui::Effect::reversible, .answer = {}, .args = {{"view", "string"}}, .person = true},
                                   [this](const Value& args) -> omui::VerbResult { return opens(text_of(args, "view")), Value{}; });
@@ -188,6 +200,8 @@ struct Interface::State {
                                   });
         (void)runtime.verbs().add({.name = "interface.dismiss", .summary = "Put a notice away", .effect = omui::Effect::reversible, .answer = {}, .args = {{"id", "string"}}, .person = true},
                                   [this](const Value& args) -> omui::VerbResult { return dismisses(text_of(args, "id")), Value{}; });
+        (void)runtime.verbs().add({.name = "interface.go_there", .summary = "Go to the window a notice is about, and put the notice away", .effect = omui::Effect::reversible, .answer = {}, .args = {{"id", "string"}}, .person = true},
+                                  [this](const Value& args) -> omui::VerbResult { return goes_there(text_of(args, "id")), Value{}; });
         (void)runtime.verbs().add({.name = "interface.close", .summary = "Shut the view that is open", .effect = omui::Effect::reversible, .answer = {}, .args = {}, .person = true},
                                   [this](const Value&) -> omui::VerbResult { return opens({}), Value{}; });
     }
@@ -195,7 +209,7 @@ struct Interface::State {
     // What `find` finds: every window by its name, the workspaces, and all the desktop can do.
     void finds() {
         auto& set = omui::palette::command_set("desktop");
-        const auto asks_it = [this](const omui::palette::Call& call) -> omui::palette::Outcome { return asks(call.operation, call.args), omui::palette::Outcome{}; };
+        const auto asks_it = [this](const omui::palette::Call& call) -> omui::palette::Outcome { return asks(call.operation, call.args, call.answer == "yes"), omui::palette::Outcome{}; };
         if (std::ranges::none_of(set.commands(), [](const auto& command) { return command.source == "desktop"; })) set.add_catalog("desktop", desktop_catalog::catalog, asks_it);
         set.remove("windows"), set.remove("remarks");
         // Something said to whoever works here, at the window in front; they find it among the desktop's remarks.
@@ -289,7 +303,7 @@ struct Interface::State {
                     const auto four = [&](std::size_t n) { return static_cast<float>((*part->list())[n].as_double()); };
                     at = {at.x + four(0), at.y + four(1), four(2), four(3)};
                 }
-                ctx.list.stroke_round_rect({at.x + 1.5f, at.y + 1.5f, at.width - 3, at.height - 3}, omui::CornerRadii::all(6), 3, omui::Paint::solid(omui::agent_ink(ctx.theme, static_cast<std::size_t>(participant_of(text_of(one, "who"))))));
+                ctx.list.stroke_round_rect({at.x + 1.5f, at.y + 1.5f, at.width - 3, at.height - 3}, omui::CornerRadii::all(6), 3, mrender::Paint::solid(omui::agent_ink(ctx.theme, static_cast<std::size_t>(participant_of(text_of(one, "who"))))));
             });
             if (ways.moving(ctx.services.now().count())) ctx.services.invalidate_paint(ctx.node);
         }});

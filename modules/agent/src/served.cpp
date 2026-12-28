@@ -26,7 +26,7 @@ Served::Served(Oversight& oversight, std::string name, openas::Actor actor, Role
                      .clock = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); },
                      .presence = books.presence, .acts = books.acts, .approvals = books.approvals};
     kernel::EndpointOptions how{.name = std::move(name), .app = "odesk", .interface_name = "odesk.desktop@0.1",
-                                .session = [&state] {
+                                .session = [&state](const kernel::Caller&) {
                                     std::vector<kernel::Subject*> all{&state.subject};
                                     if (state.draws) all.push_back(&state.interface);
                                     return std::make_unique<kernel::SubjectSession>(std::move(all), state.options);

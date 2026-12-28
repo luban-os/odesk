@@ -189,7 +189,7 @@ std::optional<Clock::time_point> Oversight::look() {
         const auto request = mlibs::json::Document::parse(fact.request.empty() ? std::string("{}") : fact.request, "request");
         const auto window = request ? request->root()["window"].integer().value_or(0) : 0;
         const auto words = words_of(fact.operation, fact.operation == "desktop.pointed" ? std::format(R"({{"why":{}}})", kernel::json_text(fact.text)) : fact.request, facts, state.locale).value_or(fact.operation);
-        state.done.push_back({fact.id, on, std::format(R"({{"number":{},"actor":{},"name":{},"operation":{},"words":{},"outcome":{},"done":{},"text":{},"window":{},"at":{}}})", fact.id, kernel::json_text(openas::short_form(fact.actor)), kernel::json_text(named(fact.actor)), kernel::json_text(fact.operation),
+        state.done.push_back({fact.id, on, std::format(R"({{"number":{},"actor":{},"name":{},"operation":{},"words":{},"content":"title","outcome":{},"done":{},"text":{},"window":{},"at":{}}})", fact.id, kernel::json_text(openas::short_form(fact.actor)), kernel::json_text(named(fact.actor)), kernel::json_text(fact.operation),
                                                        kernel::json_text(words), kernel::json_text(fact.outcome), fact.outcome == "done", kernel::json_text(fact.outcome == "done" ? std::string{} : fact.text), window, seconds(on))});
         if (state.done.size() > State::kKept) state.done.pop_front();
     }

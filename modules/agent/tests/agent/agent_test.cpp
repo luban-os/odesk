@@ -6,6 +6,7 @@ import mcpplibs.mtest;
 import odesk.agent;
 import odesk.client;
 import odesk.core;
+import opendesk.conformance;
 import osal.client;
 import osal.headless;
 import opensal.surface;
@@ -364,4 +365,90 @@ UTest Agent__AQuestionIsSaidSoThatOneCanDecide{"Agent.AQuestionIsSaidSoThatOneCa
         for (const auto locale : {"en", "zh"})
             if (const std::string name(entry.operation.name); entry.operation.effect != openas::Effect::read && !name.ends_with(".stop") && !name.ends_with(".go_on"))
                 expect(!asked(name, entry.operation.effect, "{}", locale).what.starts_with("desktop.")) << name;
+}};
+
+namespace {
+
+// The desktop as opendesk's checks have it: whoever asks has a session of their own, and the person a hand.
+struct Held {
+    using Who = opendesk::conformance::Who;
+    Table                                          table;
+    std::vector<std::unique_ptr<Program>>          programs;
+    std::vector<std::string>                       titles;
+    odesk::agent::Oversight                        oversight{*table.desktop};
+    odesk::agent::DesktopSubject                   subject{*table.desktop, &oversight};
+    std::array<std::unique_ptr<meng::agent::SubjectSession>, 4> sessions;
+
+    Held() { opens("One"), opens("Two"); }
+    bool opens(const std::string& title) {
+        programs.push_back(std::make_unique<Program>(*table.desktop, title, 0xff336699)), titles.push_back(title);
+        return true;
+    }
+    bool was_asked_to_close(const std::string& title) {
+        for (std::size_t i = 0; i < titles.size(); ++i)
+            if (titles[i] == title && programs[i]->told(&Program::asked)) return true;
+        return false;
+    }
+    std::uint32_t own() const { return table.person.windows().front().surface; }
+    double        scale() const { return static_cast<double>(table.person.sees(own())->width) / table.desktop->facts().screen.width; }
+    bool points_at(const std::string& title) {
+        const auto all = table.desktop->facts().windows;
+        const auto of = std::ranges::find(all, title, &odesk::Facts::Window::title);
+        if (of == all.end()) return false;
+        table.desktop->focus(of->id);
+        table.person.points(own(), of->at.x + of->at.width / 2, of->at.y + of->at.height / 2);
+        return sooner([&] { return table.desktop->pointed().window == of->id; });
+    }
+    opendesk::conformance::Records asks(Who who, const std::string& request, std::chrono::milliseconds most, const std::function<void()>& meanwhile = {}) {
+        using odesk::agent::Role;
+        auto& session = sessions[static_cast<std::size_t>(who)];
+        if (!session) {
+            const auto  actor = who == Who::person ? openas::Actor{openas::Kind::person, {}, {}} : openas::Actor{openas::Kind::agent, who == Who::agent ? "ada" : who == Who::administrator ? "eve" : "cy", {}};
+            const auto& books = oversight.books();
+            session = std::make_unique<meng::agent::SubjectSession>(std::vector<meng::agent::Subject*>{&subject}, meng::agent::SessionOptions{.access = oversight.admits(actor, who == Who::administrator ? Role::admin : who == Who::observer ? Role::observer : Role::ordinary),
+                                                                    .actor = actor, .facts = books.facts, .changes = books.changes, .annotations = books.annotations, .approvals = books.approvals});
+        }
+        const auto records = std::make_shared<std::vector<std::string>>();
+        session->request(request, [records](std::string_view line) { records->emplace_back(line); });
+        const auto until = std::chrono::steady_clock::now() + most;
+        while (std::ranges::none_of(*records, [](const auto& line) { return line.contains(R"("kind":"result")"); })) {
+            if (std::chrono::steady_clock::now() > until) return std::nullopt;
+            oversight.look(), subject.poll(), session->poll();
+            if (meanwhile) meanwhile();
+            std::this_thread::sleep_for(5ms);
+        }
+        oversight.look();
+        return *records;
+    }
+    // The last of the choices is at the card's right, below: pressed a little in from the corner of what is drawn there.
+    opendesk::conformance::Records answers(Who who, const std::string& request, std::size_t) {
+        const auto since = std::chrono::steady_clock::now();
+        const auto before = table.desktop->picture();
+        bool       pressed = false;
+        return asks(who, request, 10s, [&] {
+            if (pressed || std::chrono::steady_clock::now() - since < 700ms) return;
+            const auto all = table.desktop->picture();
+            int        right = 0, bottom = 0;
+            for (int row = static_cast<int>(40 * scale()); row < all.height; ++row)
+                for (int column = 0; column < all.width; ++column) {
+                    const auto at = static_cast<std::size_t>(row) * static_cast<std::size_t>(all.width) + static_cast<std::size_t>(column);
+                    if (all.pixels[at] != before.pixels[at]) right = std::max(right, column), bottom = row;
+                }
+            if (right == 0) return;
+            table.person.points(own(), right / scale() - 16 - 20, bottom / scale() - 16 - 12);
+            table.person.presses(own(), opensal::button::left, true), table.person.presses(own(), opensal::button::left, false);
+            pressed = true;
+        });
+    }
+};
+static_assert(opendesk::conformance::Harness<Held>);
+
+}  // namespace
+
+UTest Agent__ItIsADesktopAsOpendeskHasIt{"Agent.ItIsADesktopAsOpendeskHasIt", tag{"agent"}, [] {
+    Held       held;
+    const auto report = opendesk::conformance::check(held);
+    for (const auto& line : report.failed) expect(false) << line;
+    expect(report.unsupported.empty() && report.held > 60) << report.held;
+    std::println("      {} held", report.held);
 }};

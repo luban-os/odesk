@@ -111,16 +111,17 @@ private:
     // What passes between one who asks here and a program (`desktop.request`), in the protocol the program speaks.
     struct Conversation {
         struct Asked {
-            std::uint64_t                         number { 0 };
             std::string                           records;                 // those that came, with commas
             std::chrono::steady_clock::time_point until;
             meng::agent::Answer                   answer;
+            bool                                  over { false };
         };
-        std::uint64_t                       run { 0 }, last { 0 };
-        std::string                         who, rest;                     // `rest`: of a line that is not whole yet
+        std::uint64_t                       run { 0 };
+        std::string                         who;
+        meng::agent::Exchange               exchange;
         std::shared_ptr<osal::link::End>    end;
         std::unique_ptr<osal::link::Inbox>  inbox;
-        std::vector<Asked>                  asked;
+        std::vector<std::shared_ptr<Asked>> asked;
         std::chrono::steady_clock::time_point used;
     };
     void requests(const Facts::Window& window, const meng::agent::Request& request, meng::agent::Answer& answer);
