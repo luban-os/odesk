@@ -18,7 +18,7 @@ odesk.core       = { path = "../core" }
 odesk.client     = { path = "../client" }  # the catalogs: what may be asked
 xdesk.xdesk-layout = { path = "../layout" }
 openwx.openwx    = { path = "../openwx" }
-meng.agent       = { git = "https://github.com/meng-engine/magent.git", rev = "ea4abe8e50682e04c76206b5c6544b03387c8071", features = ["host"] }
+meng.agent       = { git = "https://github.com/meng-engine/magent", rev = "ea4abe8e50682e04c76206b5c6544b03387c8071", features = ["host"] }
 mlibs.json       = { git = "https://github.com/meng-engine/mlibs", rev = "e05e0be3d5a55177f33a4b91c75a191fce3cbcfc" }  # the commit magent names
 openlifa.openas  = "0.2.8"
 openlifa.opensal = "0.8.1"

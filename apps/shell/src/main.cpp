@@ -41,7 +41,7 @@ int main(int count, char** given) {
         if (std::filesystem::is_directory(beside, failed)) options.plugins.push_back(beside);
     }
 
-    if (const auto writes = mlibs::text::harfbuzz::install(); !writes) return refuses(writes.error().text());
+    if (const auto writes = mlibs::text::harfbuzz::install(); !writes) return refuses(writes.error().message);
     omui::host::opensal::install();
     // The person's languages, as the system has them, and each one's own rules.
     omui::languages().edit([](mlibs::i18n::Library& library) { mlibs::i18n::cldr::add_to(library); });

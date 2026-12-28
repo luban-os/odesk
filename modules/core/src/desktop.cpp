@@ -313,7 +313,7 @@ struct Desktop::State {
         if (other) s->across = wide, s->down = high, s->pixels.clear(), s->unread.clear();
         auto changed = other || f.changed.empty() ? std::vector<Rect>{{0, 0, wide, high}} : rects_of(f.changed);
         for (auto& r : changed) r = meet(r, {0, 0, wide, high});
-        const bool all = std::ranges::contains(changed, Rect{0, 0, wide, high});
+        const bool all = std::ranges::any_of(changed, [&](const Rect& each) { return each == Rect{0, 0, wide, high}; });
         if (!all) reads(*s);                                               // what stays of the one before is taken while it lies there
         s->last = {p.memories.at(f.memory), f.offset, f.stride, all};
         // It lies there until the next is shown, and is read when it is drawn. That all of it is there is known now.
