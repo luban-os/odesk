@@ -4,6 +4,7 @@ import std;
 import odesk.picture;
 import openhal.link.talk;
 import opensal.keys;
+import opensal.surface;
 import osal.letters;
 import openkal.conn;
 import openkal.fs;
@@ -1208,6 +1209,8 @@ bool Desktop::dismiss(std::uint64_t run) {
     const std::lock_guard held{state_->mutex};
     auto* const p = state_->program(run);
     if (!p || p->over) return false;
+    // With its reason: a program whose desktop is merely gone looks for it again.
+    p->end->send(opensal::surface::encode(provider::Ended{"the desktop shows it no longer"}));
     p->end->shut();
     return true;
 }

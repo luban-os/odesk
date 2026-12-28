@@ -1,0 +1,28 @@
+# odesk.letters: the desktop's own words in any language -- the names of windows, and what a person is asked -- drawn by
+# mrender on the CPU, with no toolkit. Apart from the core, which is whole without letters and without a font.
+[package]
+namespace   = "odesk"
+name        = "letters"
+version     = "0.1.0"
+description = "A line of text as a picture, in any language: what a desktop writes by itself"
+license     = "Apache-2.0"
+
+[targets.letters]
+kind = "lib"
+
+[build]
+sources = ["src/*.cppm"]
+
+[dependencies]
+odesk.core   = { path = "../core" }
+mcpplibs.mrender = { git = "https://github.com/meng-engine/mrender", rev = "8515f74e1534ea9d8fe933d02f8e97ec850d9e14" }
+"mrender.text" = { git = "https://github.com/meng-engine/mrender", rev = "8515f74e1534ea9d8fe933d02f8e97ec850d9e14" }
+"mlibs.text" = { git = "https://github.com/meng-engine/mlibs", rev = "be0aa312b283c04688712839196469b274e3573e" }  # the commit mrender names
+mlibs.text.harfbuzz = { git = "https://github.com/meng-engine/mlibs", rev = "be0aa312b283c04688712839196469b274e3573e" }
+mlibs.geom   = { git = "https://github.com/meng-engine/mlibs", rev = "be0aa312b283c04688712839196469b274e3573e" }
+
+[test]
+programs = "directory"
+
+[dev-dependencies]
+mcpplibs.mtest = "0.11.6"

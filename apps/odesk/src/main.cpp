@@ -10,6 +10,7 @@ import mcpplibs.cmdline;
 import mcpplibs.os;
 import odesk.agent;
 import odesk.core;
+import odesk.letters;
 import openas;
 import nlohmann.json;
 
@@ -83,6 +84,7 @@ int desktop(int count, char** given) {
     const auto& said = *parsed;
 
     odesk::Desktop::Options options;
+    options.writes = odesk::letters();
     if (const auto rule = said.value("rule")) {
         const auto known = openwx::rule_named(*rule);
         if (!known) return refuses(std::format("there is no rule `{}`: `tile` or `stack`", *rule), 2);
