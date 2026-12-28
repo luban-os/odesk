@@ -26,6 +26,7 @@ struct Piece {
     std::uint32_t         colour { 0 };            // beneath the picture, or instead of one
     std::optional<Pixels> pixels;
     bool                  opaque { true };         // whatever the picture's opacity says
+    double                opacity { 1 };           // of all of it, above what lies beneath
 };
 
 // The pieces upon `into`, which is `width` pixels across, within `only`.
@@ -67,16 +68,25 @@ std::uint32_t mean(const Pixels& from, std::int32_t left, std::int32_t top, std:
     return out;
 }
 
+// A pixel with so much of its opacity, in 256ths.
+std::uint32_t faded(std::uint32_t pixel, std::uint32_t much) {
+    return (((pixel >> 8 & 0xff00ff) * much + 0x800080) & 0xff00ff00) | (((pixel & 0xff00ff) * much + 0x800080) >> 8 & 0xff00ff);
+}
+
 void upon(const Piece& piece, std::uint32_t* into, std::int32_t width, const Rect& only) {
     const auto  part   = meet(piece.at, only);
     const auto& pixels = piece.pixels;
-    if (none(part)) return;
+    const auto  much   = static_cast<std::uint32_t>(std::lround(std::clamp(piece.opacity, 0.0, 1.0) * 256));
+    if (none(part) || much == 0) return;
     const bool as_it_is = pixels && pixels->width == piece.at.width && pixels->height == piece.at.height;
     for (auto y = part.y; y < part.y + part.height; ++y) {
         auto* const to = into + std::ptrdiff_t{width} * y;
-        const auto  put = [&](std::int32_t x, std::uint32_t pixel) { to[x] = piece.opaque ? pixel | 0xff000000 : over(pixel, to[x]); };
+        const auto  put = [&](std::int32_t x, std::uint32_t pixel) {
+            if (piece.opaque) pixel |= 0xff000000;
+            to[x] = over(much == 256 ? pixel : faded(pixel, much), to[x]);
+        };
         if (!pixels || !pixels->first || pixels->width <= 0 || pixels->height <= 0) {
-            for (auto x = part.x; x < part.x + part.width; ++x) to[x] = over(piece.colour, to[x]);
+            for (auto x = part.x; x < part.x + part.width; ++x) to[x] = over(much == 256 ? piece.colour : faded(piece.colour, much), to[x]);
             continue;
         }
         if (as_it_is) {

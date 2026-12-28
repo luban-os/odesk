@@ -24,6 +24,9 @@ struct Run {
     std::string name;                                 // of the program or of its run
     std::string actor;                                // on whose behalf, as openas writes one; empty: the person at the desktop
     std::string confined;                             // the name of where it runs, for one that is held to opensal §5.3
+    // It is the desktop's own interface: of its windows the one titled `ground` lies beneath every program's, and the one
+    // titled `over` above them, both as large as the screen; where they are clear, what lies beneath is seen and pointed at.
+    bool        shell { false };
 };
 
 // What there is, as anybody may ask it: a person's picture is drawn from the same.
@@ -78,6 +81,18 @@ struct Written {
 };
 using Writes = std::function<Written(std::string_view text, std::int32_t height, std::uint32_t colour)>;
 
+// Where a window is drawn at this moment, on its way to where it is: what the interface says with each of its frames while
+// something moves. A person points at what they see; the facts are where it will be.
+struct Presented {
+    WindowId     window { 0 };
+    layout::Rect at;                                  // upon the screen, its title with it
+    double       opacity { 1 };
+};
+// The colours of what the core draws by itself.
+struct Style {
+    std::uint32_t ground { 0xff16181d }, space { 0xff1f232b }, title { 0xff2a2f3a }, title_focused { 0xff3d5a8c }, ink { 0xffe6e9ef }, edge { 0xff4a5160 }, close { 0xffb4545a };
+};
+
 class Desktop {
 public:
     struct Options {
@@ -85,6 +100,7 @@ public:
         std::uint32_t   width { 1280 }, height { 800 };
         layout::Options layout;
         Writes          writes;                       // none: small Latin letters
+        Style           style;
     };
     // Upon a display that is asked for, where the system beneath has windows, and otherwise upon the first it has to be taken.
     static std::expected<std::unique_ptr<Desktop>, std::string> upon(const osal::Raise& display, Options options);
@@ -131,6 +147,10 @@ public:
     bool look(const layout::Camera& camera);
     bool rename(int workspace, std::string name);
     bool rule(int workspace, layout::Rule rule);
+
+    // By its interface (`Run::shell`), while it is there: where windows are drawn now, all that are not where the facts say.
+    void present(std::span<const Presented> windows);
+    void style(const Style& style);
 
     // A person's hand upon it, by a program: a check, or one that uses the desktop as a person does. Logical pixels.
     void points(double x, double y);

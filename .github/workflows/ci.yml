@@ -74,6 +74,11 @@ jobs:
           mtest run --set full --group "$GITHUB_RUN_ID-$RUNNER_OS-$RUNNER_ARCH" \
             --report-json target/mtest/report.json --md target/mtest/report.md
 
+      # The desktop's own packages keep their tests beside them: the core upon a display in the test's own process, held
+      # to opensal's checks; the agent's operations; the letters.
+      - name: Test the desktop's packages
+        run: mcpp test -p odesk.core -p odesk.agent -p odesk.letters
+
       - name: Gate (failures and requirements)
         run: mtest gate --set full --group "$GITHUB_RUN_ID-$RUNNER_OS-$RUNNER_ARCH"
 

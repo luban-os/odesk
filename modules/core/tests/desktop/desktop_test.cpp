@@ -419,3 +419,54 @@ UTest Desktop__AProgramComesInAtAPath{"Desktop.AProgramComesInAtAPath", tag{"des
     expect(one->desktop->listen(path, {}).has_value());
     std::filesystem::remove_all(folder);
 }};
+
+UTest Desktop__AnInterfaceLiesBeneathAndAboveTheWindows{"Desktop.AnInterfaceLiesBeneathAndAboveTheWindows", tag{"desktop"}, [] {
+    const auto one = room();
+    Desk       notes{one, {.name = "notes", .actor = {}, .confined = {}}};
+    paints(notes, 1, window(notes, {.surface = 1, .title = "Notes", .width = 400, .height = 300}), 0xffff0000, 1);
+    const auto id = notes.window(1)->id;
+    expect(one->desktop->place(id, {100, 100, 400, 326}));
+    const auto colour = [&](double x, double y) {
+        const auto seen = one->person.sees(one->own());
+        return seen ? seen->pixels[static_cast<std::size_t>(y) * seen->width + static_cast<std::size_t>(x)] : 0u;
+    };
+    const auto shown = [&](double x, double y, std::uint32_t wanted) {
+        expect(sooner([&] { return colour(x, y) == wanted; })) << std::format("at {} {}: {:x}, not {:x}", x, y, colour(x, y), wanted);
+    };
+    {
+        Desk shell{one, {.name = "shell", .actor = {}, .confined = {}, .shell = true}};
+        for (const auto& [number, title] : {std::pair{1u, "ground"}, std::pair{2u, "over"}}) shell.send(surface::Open{.surface = number, .bordered = false, .title = title, .width = 100, .height = 100});
+        surface::State sizes[2];
+        for (const auto n : {0u, 1u}) {
+            const auto state = until<surface::State>(shell, [&](const surface::State& s) { return s.surface == n + 1 && s.size != 0 && s.wide == 1280 && s.high == 800; });
+            expect(fatal(state.has_value())) << "as large as the screen";
+            sizes[n] = *state;
+        }
+        paints(shell, 1, sizes[0], 0xff0000ff, 1);
+        // A strip along the top of the upper one, the rest clear.
+        const auto bytes = std::uint64_t{1280} * 800 * 4;
+        const auto into = shell.memory(bytes);
+        std::ranges::fill(std::span(reinterpret_cast<std::uint32_t*>(into.data()), 1280 * 40), 0xff00ff00);
+        shell.send(provider::Memory{2, bytes});
+        shell.send(surface::Frame{2, 2, sizes[1].size, 2, 0, 1280 * 4, 1280, 800, {}});
+        shown(700, 20, 0xff00ff00), shown(700, 600, 0xff0000ff), shown(200, 300, 0xffff0000);
+        const auto facts = one->desktop->facts();
+        expect(facts.windows.size() == 1 && facts.programs.size() == 1) << "it is no program among the others";
+        // A person points at what they see: the strip, a window beneath the clear part, the ground.
+        const auto presses = [&](double x, double y, Desk& desk, std::uint32_t number) {
+            one->desktop->points(x, y), one->desktop->presses(button::left, true), one->desktop->presses(button::left, false);
+            const auto press = until<surface::Pointer>(desk, [&](const surface::Pointer& p) { return p.does == surface::Does::presses; });
+            expect(press && press->surface == number) << std::format("at {} {}", x, y);
+        };
+        presses(700, 20, shell, 2), presses(200, 300, notes, 1), presses(700, 600, shell, 1);
+        // On its way a window is drawn, and pointed at, where its interface says; the facts are where it will be.
+        const std::array way{odesk::Presented{id, {600, 400, 400, 326}, 0.5}};
+        one->desktop->present(way);
+        shown(700, 600, 0xff80007f), shown(200, 300, 0xff0000ff);
+        presses(700, 600, notes, 1);
+        expect(one->desktop->facts().windows[0].at == Rect{100, 100, 400, 326});
+    }
+    // It is gone: every window is where it is, upon the plain picture.
+    shown(200, 300, 0xffff0000);
+    expect(sooner([&] { return colour(700, 600) != 0xff0000ff && colour(700, 20) != 0xff00ff00; }));
+}};

@@ -19,6 +19,7 @@ while ((*desktop)->turn(std::chrono::seconds{1})) {}
 - **A program is not trusted**: its pictures are read into memory of the desktop's own; one that shortens its file, or says what does not fit, ends itself and nobody else.
 - **Facts are whole without a picture**: `facts()` names every program, workspace, window, dialog and menu, with its place; `version()` changes whenever they do.
 - **Threads**: a program is served on a thread of its own; every call may come from any thread; `turn` takes what has come from beneath and draws.
-- **Not here**: letters beyond small Latin ones (`Options::writes` gives them), a finer picture, who may do what. They are the program's that shows the desktop.
+- **Its interface is a program too** (`Run::shell`): it draws a layer beneath the windows and one above, and says where windows are drawn while they move (`present`). The windows' pictures are composed here, so a slow interface delays no program, and one that ends leaves the plain picture.
+- **Not here**: letters beyond small Latin ones (`Options::writes` gives them), who may do what. They are the program's that shows the desktop.
 
 Tests (`mcpp test`): opensal's conformance suite against the desktop, at several densities, and what lies between several programs.
