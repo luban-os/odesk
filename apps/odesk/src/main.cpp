@@ -1,73 +1,135 @@
-// odesk: several programs upon one plane.
+// odesk: a desktop, and the words by which one that runs is asked.
 //
-//   odesk                                     a window of the system's, or the first screen where it has none
-//   odesk --at=/run/user/1000/odesk/notes     programs come in there: OPENSAL=local:/run/user/1000/odesk/notes notes
-//   odesk notes letter.txt                    and one is started
-//
-// It ends when a person closes it, or the display it shows upon is gone.
+//   odesk                                 a desktop: in a window of the system's, or upon the first screen where it has none
+//   odesk --agent=ada                     and an agent works at it, by its own name
+//   odesk run notes letter.txt            a program upon the desktop that runs
+//   odesk state                           what is on it; every operation of its catalog is a command (`odesk --help`)
+//   odesk mcp --as=ada                    the same operations for an MCP client, as this agent
 import std;
 import mcpplibs.cmdline;
 import mcpplibs.os;
+import odesk.agent;
 import odesk.core;
+import openas;
+import nlohmann.json;
 
 namespace os = mcpplibs::os;
+using Words = std::span<const std::string_view>;
 
 namespace {
 
-mcpplibs::cmdline::App words() {
-    using mcpplibs::cmdline::App, mcpplibs::cmdline::Arg, mcpplibs::cmdline::Option;
-    return App("odesk")
-        .description("A desktop for people and agents: several programs upon one plane")
-        .option(Option("monitors").help("a screen of the machine's own, where no other system shows windows"))
-        .option(Option("at").takes_value().value_name("PATH").help("where programs come in (OPENSAL=local:PATH); without it, `odesk/person` among what this session keeps while it runs"))
-        .option(Option("as").takes_value().value_name("ACTOR").help("on whose behalf what comes in there acts, as openas writes one; without it, the person's"))
-        .option(Option("rule").takes_value().value_name("RULE").help("how a workspace arranges its windows: `tile` (the default) or `stack`"))
-        .arg(Arg("program").trailing().help("a program to be started upon it, and its arguments"));
-}
+constexpr std::string_view kPerson = "person";
 
-int refuses(std::string_view why) {
+int refuses(std::string_view why, int code = 1) {
     std::println(std::cerr, "odesk: {}", why);
-    return 1;
+    return code;
+}
+// Where whoever goes by this name asks, and where their programs come in.
+std::string endpoint_of(std::string_view who) { return who == kPerson ? std::string("odesk") : std::format("odesk.{}", who); }
+std::string value_of(Words words, std::string_view option, std::string_view otherwise = {}) {
+    for (const auto word : words)
+        if (word.starts_with(option)) return std::string(word.substr(option.size()));
+    return std::string(otherwise);
 }
 
-}  // namespace
+// ── a desktop that runs, asked ──
 
-int main(int count, char** given) {
-    const auto parsed = words().parse(count, given);
-    if (!parsed) return parsed.error().is_error() ? refuses(parsed.error().message) : 0;
+int asks(Words words, std::string_view who) {
+    auto session = odesk::agent::running(endpoint_of(who));
+    if (!session) return refuses(session.error());
+    return meng::agent::command_line(**session, words, std::cout, std::cerr, {.product = "desktop", .version = "0.1.0", .about = "A desktop for people and agents: the operations of the one that runs", .program = "odesk"});
+}
+int speaks_mcp(std::string_view who) {
+    auto session = odesk::agent::running(endpoint_of(who));
+    if (!session) return refuses(session.error());
+    return meng::agent::serve_mcp(**session, std::cin, std::cout, {.name = "odesk", .version = "0.1.0"});
+}
+int runs(Words words, std::string_view who) {
+    if (words.empty()) return refuses("which program? `odesk run notes letter.txt`", 2);
+    auto session = odesk::agent::running(endpoint_of(who));
+    if (!session) return refuses(session.error());
+    std::string path;
+    for (const auto& line : meng::agent::answer_to(**session, R"({"op":"desktop.state"})").records)
+        if (const auto record = nlohmann::json::parse(line, nullptr, false); record.is_object() && record.contains("data"))
+            for (const auto& place : record["data"]["places"])
+                if (place["name"] == who) path = place["path"];
+    if (path.empty()) return refuses("no program comes in at that desktop by this name");
+    os::process::spawn_options how;
+    how.program = os::fs::from_utf8(words.front());
+    for (const auto word : words.subspan(1)) how.args.emplace_back(word);
+    how.env.emplace_back("OPENSAL", "local:" + path);
+    how.out = how.err = os::process::stdio::inherit;
+    auto started = os::process::process::spawn(how);
+    if (!started) return refuses(std::format("`{}` cannot be started: {}", words.front(), started.error().message()));
+    const auto ended = started->wait();
+    return ended ? static_cast<int>(ended->code) : 1;
+}
+
+// ── a desktop ──
+
+mcpplibs::cmdline::App desktop_words() {
+    using mcpplibs::cmdline::App, mcpplibs::cmdline::Option;
+    return App("odesk")
+        .description("A desktop for people and agents: several programs upon one plane. `odesk run PROGRAM` starts one upon it; every operation of `odesk describe desktop` is a command of the one that runs")
+        .option(Option("monitors").help("a screen of the machine's own, where no other system shows windows"))
+        .option(Option("agent").takes_value().multiple().value_name("NAME").help("an agent that works at this desktop: it asks and its programs come in by this name"))
+        .option(Option("level").takes_value().value_name("LEVEL").help("what agents may do unasked: `observe`, `propose`, `edit` (the default) or `open`"))
+        .option(Option("rule").takes_value().value_name("RULE").help("how a workspace arranges its windows: `tile` (the default) or `stack`"));
+}
+
+int desktop(int count, char** given) {
+    const auto parsed = desktop_words().parse(count, given);
+    if (!parsed) return parsed.error().is_error() ? refuses(parsed.error().message, 2) : 0;
     const auto& said = *parsed;
 
     odesk::Desktop::Options options;
     if (const auto rule = said.value("rule")) {
         const auto known = openwx::rule_named(*rule);
-        if (!known) return refuses(std::format("there is no rule `{}`: `tile` or `stack`", *rule));
+        if (!known) return refuses(std::format("there is no rule `{}`: `tile` or `stack`", *rule), 2);
         options.layout.rule = *known;
     }
-    std::filesystem::path at;
-    if (const auto path = said.value("at")) at = os::fs::from_utf8(*path);
-    else if (const auto here = os::dirs::runtime()) at = *here / "odesk" / "person";
-    else return refuses("this system says no place for what a session keeps while it runs: --at=PATH");
+    const auto level = meng::agent::control::parse_level(said.value("level").value_or("edit"));
+    if (!level) return refuses("a level is `observe`, `propose`, `edit` or `open`", 2);
+    const auto here = os::dirs::runtime();
+    if (!here) return refuses("this system says no place for what a session keeps while it runs");
+    const auto folder = *here / "odesk";
     std::error_code failed;
-    if (std::filesystem::create_directories(at.parent_path(), failed)) std::filesystem::permissions(at.parent_path(), std::filesystem::perms::owner_all, failed);
+    if (std::filesystem::create_directories(folder, failed)) std::filesystem::permissions(folder, std::filesystem::perms::owner_all, failed);
 
     auto made = odesk::Desktop::upon(osal::provided(said.is_flag_set("monitors") ? std::vector<std::string>{"--monitors"} : std::vector<std::string>{}), std::move(options));
     if (!made) return refuses(made.error());
     auto& desktop = **made;
-    odesk::Run run{.name = {}, .actor = said.value("as").value_or(""), .confined = {}};
-    if (const auto listens = desktop.listen(at, run); !listens) return refuses(listens.error());
-    std::cout << std::format("programs come in with OPENSAL=local:{}", os::fs::utf8(at)) << std::endl;
 
-    std::optional<os::process::process> program;
-    if (const auto name = said.positional_or(0, ""); !name.empty()) {
-        os::process::spawn_options how;
-        how.program = os::fs::from_utf8(name);
-        for (std::size_t i = 1; i < said.positional_count(); ++i) how.args.emplace_back(said.positional(i));
-        how.env.emplace_back("OPENSAL", std::format("local:{}", os::fs::utf8(at)));
-        how.out = how.err = os::process::stdio::inherit;
-        auto started = os::process::process::spawn(how);
-        if (!started) return refuses(std::format("`{}` cannot be started: {}", name, started.error().message()));
-        program = *std::move(started);
+    // The person, and each agent: a place its programs come in at, and one it asks at.
+    const odesk::agent::Books books;
+    const auto access = odesk::agent::access(*level);
+    std::vector<std::unique_ptr<odesk::agent::Served>> served;
+    std::vector<std::string> names{std::string(kPerson)};
+    names.append_range(said.option_or_empty("agent").values);
+    for (const auto& name : names) {
+        const bool person = name == kPerson;
+        const openas::Actor actor{person ? openas::Kind::person : openas::Kind::agent, person ? std::string() : name, {}};
+        if (const auto listens = desktop.listen(folder / os::fs::from_utf8(name), {.name = name, .actor = person ? std::string() : "agent:" + name, .confined = {}}); !listens) return refuses(listens.error());
+        served.push_back(std::make_unique<odesk::agent::Served>(desktop, endpoint_of(name), actor, access, books));
+        if (const auto started = served.back()->start(); !started) return refuses(started.error());
+        std::cout << std::format("{}: OPENSAL=local:{}, endpoint {}", name, os::fs::utf8(folder / os::fs::from_utf8(name)), endpoint_of(name)) << std::endl;
     }
-    while (desktop.turn(std::chrono::hours{1})) {}
+    while (desktop.turn(std::chrono::hours{1}))
+        for (const auto& each : served) each->pump();
     return 0;
+}
+
+}  // namespace
+
+int main(int count, char** given) {
+    std::vector<std::string_view> words(given + 1, given + count);
+    // A word that is no option asks a desktop that runs.
+    if (words.empty() || (words.front().starts_with("-") && !words.front().starts_with("--as="))) return desktop(count, given);
+    const std::string who = value_of(words, "--as=", kPerson);
+    if (words.front().starts_with("--as=")) words.erase(words.begin());
+    else std::erase_if(words, [first = words.front()](std::string_view word) { return first == "mcp" && word.starts_with("--as="); });
+    if (words.empty()) return refuses("`--as` says who asks: what?", 2);
+    if (words.front() == "mcp") return speaks_mcp(who);
+    if (words.front() == "run") return runs(std::span(words).subspan(1), who);
+    return asks(words, who);
 }

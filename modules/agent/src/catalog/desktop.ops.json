@@ -1,0 +1,63 @@
+{
+  "kind": "omui.ops",
+  "version": 2,
+  "product": "desktop",
+  "doc": "A desktop: programs show their windows upon one plane, in workspaces that arrange them or free beside these. `desktop.state` tells everything there is, without a picture; its `version` is another whenever anything is, and `since` answers only what changed. A window is known by its number, a workspace by its own. What a window shows is asked of its program; `desktop.picture` is for what only looking tells.",
+  "tools": [
+    {"name": "desktop.state", "description": "Everything on the desktop: the view, the workspaces, the windows (number, title, program, workspace, place, how it stands), the programs and on whose behalf each runs. With `since`, whether anything is other than at that version, and nothing more where it is not", "effect": "read", "person": false, "delegated": false, "cost": "instant", "undo": "", "undoable": false, "cancellable": false, "result": "json",
+     "examples": [{"op":"desktop.state"}, {"op":"desktop.state","since":41}],
+     "inputSchema": {"type": "object", "properties": {"since": {"type": "integer", "description": "a `version` an answer gave"}}, "required": []}},
+    {"name": "desktop.find", "description": "The windows whose title or program has these words, the best first", "effect": "read", "person": false, "delegated": false, "cost": "instant", "undo": "", "undoable": false, "cancellable": false, "result": "json",
+     "examples": [{"op":"desktop.find","words":"letter"}],
+     "inputSchema": {"type": "object", "properties": {"words": {"type": "string", "description": "a word or several"}}, "required": ["words"]}},
+    {"name": "desktop.picture", "description": "What a person sees now, as a PNG (base64): the whole desktop, a window, or a rectangle of the screen", "effect": "read", "person": false, "delegated": false, "cost": "bounded", "undo": "", "undoable": false, "cancellable": false, "result": "json",
+     "examples": [{"op":"desktop.picture","window":1}],
+     "inputSchema": {"type": "object", "properties": {"window": {"type": "integer", "description": "only this window's place"}, "region": {"description": "[x, y, width, height] of the screen, logical pixels"}}, "required": []}},
+    {"name": "desktop.focus", "description": "A window is typed to; its workspace is shown, and it comes back where it was put away", "effect": "reversible", "person": false, "delegated": false, "cost": "instant", "undo": "the answer's `undo`: desktop.focus of the one before", "undoable": false, "cancellable": false, "result": "json",
+     "examples": [{"op":"desktop.focus","window":2}],
+     "inputSchema": {"type": "object", "properties": {"window": {"type": "integer", "description": "its number, as `desktop.windows` gives it"}}, "required": ["window"]}},
+    {"name": "desktop.close", "description": "A window's program is asked to close it, as its button asks; the program may answer that it stays (unsaved work)", "effect": "irreversible", "person": false, "delegated": false, "cost": "instant", "undo": "none: the program is asked; what it had open it opens again itself", "undoable": false, "cancellable": false, "result": "json",
+     "next": [{"why": "see whether it went", "request": {"op":"desktop.state"}}],
+     "examples": [{"op":"desktop.close","window":2}],
+     "inputSchema": {"type": "object", "properties": {"window": {"type": "integer", "description": "its number, as `desktop.windows` gives it"}}, "required": ["window"]}},
+    {"name": "desktop.move", "description": "A window into a workspace (made where there is none of this number), or free upon the plane", "effect": "reversible", "person": false, "delegated": false, "cost": "instant", "undo": "the answer's `undo`: desktop.move back", "undoable": false, "cancellable": false, "result": "json",
+     "examples": [{"op":"desktop.move","window":2,"workspace":3}],
+     "inputSchema": {"type": "object", "properties": {"window": {"type": "integer", "description": "its number, as `desktop.windows` gives it"}, "workspace": {"type": "integer", "description": "1 to 9; 0: free upon the plane"}}, "required": ["window", "workspace"]}},
+    {"name": "desktop.place", "description": "A window's place and size, its title with it; refused for one its workspace arranges", "effect": "reversible", "person": false, "delegated": false, "cost": "instant", "undo": "the answer's `undo`: desktop.place where it was", "undoable": false, "cancellable": false, "result": "json",
+     "examples": [{"op":"desktop.place","window":2,"at":[80,60,640,420]}],
+     "inputSchema": {"type": "object", "properties": {"window": {"type": "integer", "description": "its number, as `desktop.windows` gives it"}, "at": {"description": "[x, y, width, height] of the screen, logical pixels"}}, "required": ["window", "at"]}},
+    {"name": "desktop.stand", "description": "How a window stands: `maximized`, `fullscreen`, `put_away`, or `placed` as it was", "effect": "reversible", "person": false, "delegated": false, "cost": "instant", "undo": "the answer's `undo`: desktop.stand as it was", "undoable": false, "cancellable": false, "result": "json",
+     "examples": [{"op":"desktop.stand","window":2,"as":"maximized"}],
+     "inputSchema": {"type": "object", "properties": {"window": {"type": "integer", "description": "its number, as `desktop.windows` gives it"}, "as": {"type": "string", "description": "maximized, fullscreen, put_away or placed"}}, "required": ["window", "as"]}},
+    {"name": "desktop.show", "description": "A workspace fills the screen; made where there is none of this number", "effect": "reversible", "person": false, "delegated": false, "cost": "instant", "undo": "the answer's `undo`: what was shown before", "undoable": false, "cancellable": false, "result": "json",
+     "examples": [{"op":"desktop.show","workspace":2}],
+     "inputSchema": {"type": "object", "properties": {"workspace": {"type": "integer", "description": "1 to 9"}}, "required": ["workspace"]}},
+    {"name": "desktop.overview", "description": "The whole plane with every workspace and free window on it, as far off as it needs; or with `camera`, a part of it as near as said", "effect": "reversible", "person": false, "delegated": false, "cost": "instant", "undo": "the answer's `undo`: what was shown before", "undoable": false, "cancellable": false, "result": "json",
+     "examples": [{"op":"desktop.overview"}],
+     "inputSchema": {"type": "object", "properties": {"camera": {"description": "[x, y, zoom]: the plane's point in the top left corner, and how large it is drawn"}}, "required": []}},
+    {"name": "desktop.workspace", "description": "A workspace's name and the rule that arranges its windows", "effect": "reversible", "person": false, "delegated": false, "cost": "instant", "undo": "the answer's `undo`: its name and rule before", "undoable": false, "cancellable": false, "result": "json",
+     "examples": [{"op":"desktop.workspace","workspace":2,"name":"letters","rule":"stack"}],
+     "inputSchema": {"type": "object", "properties": {"workspace": {"type": "integer", "description": "its number"}, "name": {"type": "string", "description": "what it is called"}, "rule": {"type": "string", "description": "`tile`: side by side; `stack`: one upon another, each where it is put"}}, "required": ["workspace"]}},
+    {"name": "desktop.dismiss", "description": "A program is shown no longer: its windows go, and it is told that nothing shows them. For one that does not answer; `desktop.close` asks first", "effect": "irreversible", "person": false, "delegated": false, "cost": "instant", "undo": "none: a program that was let go comes in again by itself", "undoable": false, "cancellable": false, "result": "json",
+     "examples": [{"op":"desktop.dismiss","program":3}],
+     "inputSchema": {"type": "object", "properties": {"program": {"type": "integer", "description": "its number (`run` of a window)"}}, "required": ["program"]}},
+    {"name": "desktop.input", "description": "As a person's hand does: a list of moves, presses, keys, upon the screen. For a program that has no operations of its own; what it does is not known here, and is not undone", "effect": "external", "person": false, "delegated": false, "cost": "bounded", "undo": "none: what a program makes of it is the program's", "undoable": false, "cancellable": false, "result": "json",
+     "examples": [{"op":"desktop.input","window":2,"does":[{"point":[40,30]},{"press":"left"},{"key":"Ctrl+S"}]}],
+     "inputSchema": {"type": "object", "properties": {"does": {"description": "each one of {\"point\": [x, y]}, {\"press\": \"left\", \"times\": 1}, {\"key\": \"Ctrl+S\"}, {\"text\": \"…\"}; places in logical pixels of the window where `window` is given, else of the screen"}, "window": {"type": "integer", "description": "the window the places are in; it is typed to first"}}, "required": ["does"]}}
+  ],
+  "tiers": [],
+  "tasks": [
+    {"name": "look-around", "summary": "What is on the desktop, and in front", "doc": "desktop.state lists the programs, the workspaces and the windows, each with its place; the one with `focused` is typed to.", "steps": [
+      {"op":"desktop.state"}
+    ]},
+    {"name": "bring-forward", "summary": "Show somebody a window: its workspace comes up and it is typed to", "doc": "desktop.find a window by words of its title or program, then desktop.focus it.", "steps": [
+      {"op":"desktop.find","words":"notes"},
+      {"op":"desktop.focus","window":{"$last":"/windows/0/window"}}
+    ]},
+    {"name": "side-by-side", "summary": "Two windows beside each other in a workspace of their own", "doc": "desktop.move each into the same workspace, whose rule `tile` puts them side by side, then desktop.show it.", "steps": [
+      {"op":"desktop.move","window":1,"workspace":3},
+      {"op":"desktop.move","window":2,"workspace":3},
+      {"op":"desktop.show","workspace":3}
+    ]}
+  ]
+}

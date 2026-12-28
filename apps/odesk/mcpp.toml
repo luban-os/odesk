@@ -11,7 +11,10 @@ kind = "bin"
 main = "src/main.cpp"
 
 [dependencies]
+odesk.agent         = { path = "../../modules/agent" }
 odesk.core          = { path = "../../modules/core" }
 osal.server         = { git = "https://github.com/luban-os/osal.git", rev = "d3ee6efdd9bcd7b01c8aa6b66b28909544bec69d" }
 mcpplibs.os         = "0.4.24"
 mcpplibs.cmdline    = "0.7.0"
+nlohmann.json       = "3.12.0"
+openlifa.openas     = "0.2.8"

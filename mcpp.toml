@@ -4,7 +4,7 @@
 # luban:xdesk. This root is the tests of the packages (tests/unit) and builds nothing itself.
 [workspace]
 members = ["modules/openwx", "modules/base", "modules/layout", "modules/compositor", "modules/window", "modules/opensal-wlr",
-           "modules/cursor", "modules/cursor/tool", "modules/tray", "modules/core", "apps/xdesk", "apps/odesk"]
+           "modules/cursor", "modules/cursor/tool", "modules/tray", "modules/core", "modules/agent", "apps/xdesk", "apps/odesk"]
 
 [workspace.toolchain]
 default = "gcc@16.1.0"

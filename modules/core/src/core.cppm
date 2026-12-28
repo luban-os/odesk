@@ -110,6 +110,13 @@ public:
     Facts         facts() const;
     std::uint64_t version() const;
 
+    // What there is to be seen now, or a part of it (logical pixels of the screen): blue, green, red, opacity, device pixels.
+    struct Picture {
+        std::vector<std::uint32_t> pixels;
+        std::int32_t               width { 0 }, height { 0 };
+    };
+    Picture picture(std::optional<layout::Rect> of = std::nullopt);
+
     // What can be asked of it; false where there is no such window, or it would change nothing.
     bool focus(WindowId window);
     bool close(WindowId window);                      // the program is asked; it may stay
@@ -129,6 +136,7 @@ public:
     void points(double x, double y);
     void presses(std::uint32_t button, bool down);
     void strikes(std::uint32_t code, bool down);
+    void writes(std::string_view text);               // where who is typed to wants text
 
 private:
     struct State;

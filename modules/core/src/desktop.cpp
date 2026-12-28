@@ -1338,4 +1338,22 @@ void Desktop::strikes(std::uint32_t code, bool down) {
     state_->compose();
 }
 
+void Desktop::writes(std::string_view text) {
+    const State::Holding held{*state_};
+    state_->on(Text{state_->screen, true, std::string(text), 0, 0});
+}
+
+Desktop::Picture Desktop::picture(std::optional<layout::Rect> of) {
+    const State::Holding held{*state_};
+    const auto whole = state_->whole();
+    const auto part = of ? meet(state_->upon_screen(*of), whole) : whole;
+    if (none(part)) return {};
+    // Drawn as a frame is, the part alone kept.
+    auto pieces = state_->pieces();
+    for (auto& piece : pieces) piece.at.x -= part.x, piece.at.y -= part.y;
+    Picture out{.pixels = std::vector<std::uint32_t>(static_cast<std::size_t>(part.width) * static_cast<std::size_t>(part.height)), .width = part.width, .height = part.height};
+    picture::draw(pieces, out.pixels.data(), part.width, {0, 0, part.width, part.height});
+    return out;
+}
+
 }  // namespace odesk
