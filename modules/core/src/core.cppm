@@ -92,7 +92,7 @@ struct Presented {
 };
 // The colours of what the core draws by itself.
 struct Style {
-    std::uint32_t ground { 0xff16181d }, space { 0xff1f232b }, title { 0xff2a2f3a }, title_focused { 0xff3d5a8c }, ink { 0xffe6e9ef }, edge { 0xff4a5160 }, close { 0xffb4545a };
+    std::uint32_t ground { 0xff16181d }, space { 0xff1f232b }, title { 0xff2a2f3a }, title_focused { 0xff3d5a8c }, ink { 0xffa3aab8 }, ink_focused { 0xffe6e9ef }, edge { 0xff4a5160 }, close { 0xffa3aab8 };
 };
 
 class Desktop {

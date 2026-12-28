@@ -15,7 +15,7 @@
      "inputSchema": {"type": "object", "properties": {"on": {"type": "boolean", "description": "whether it is"}}, "required": ["on"]}},
     {"name": "interface.style", "description": "The colours of what the desktop draws by itself: titles, edges, the ground where the interface is not", "effect": "reversible", "person": false, "delegated": false, "cost": "instant", "undo": "none: said again with the colours before", "undoable": false, "cancellable": false, "result": "json",
      "examples": [{"op":"interface.style","colours":{"ground":"#16181d"}}],
-     "inputSchema": {"type": "object", "properties": {"colours": {"description": "any of `ground`, `space`, `title`, `title_focused`, `ink`, `edge`, `close`, each \"#rrggbb\""}}, "required": ["colours"]}}
+     "inputSchema": {"type": "object", "properties": {"colours": {"description": "any of `ground`, `space`, `title`, `title_focused`, `ink`, `ink_focused`, `edge`, `close`, each \"#rrggbb\""}}, "required": ["colours"]}}
   ],
   "tiers": [],
   "tasks": [

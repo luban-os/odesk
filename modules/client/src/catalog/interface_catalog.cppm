@@ -7,7 +7,7 @@ import meng.agent.control;
 
 // The catalog's prose, after its mark (mlibs.apart): what an agent asks for, not read as the program starts.
 namespace odesk::interface_catalog::carried {
-inline constexpr char words_block[] = "\0" "omui.apart\0" "data\0" "424\0" "" R"words(the facts it was drawn fromeach [window, x, y, width, height, opacity], logical pixels of the screen, a title with it[top, right, bottom, left], logical pixelswhether it isany of `ground`, `space`, `title`, `title_focused`, `ink`, `edge`, `close`, each "#rrggbb"interface.present once, of the version read and with no window: after that a window put elsewhere waits, a sixteenth of a second at most, for the way it is given.)words";
+inline constexpr char words_block[] = "\0" "omui.apart\0" "data\0" "439\0" "" R"words(the facts it was drawn fromeach [window, x, y, width, height, opacity], logical pixels of the screen, a title with it[top, right, bottom, left], logical pixelswhether it isany of `ground`, `space`, `title`, `title_focused`, `ink`, `ink_focused`, `edge`, `close`, each "#rrggbb"interface.present once, of the version read and with no window: after that a window put elsewhere waits, a sixteenth of a second at most, for the way it is given.)words";
 inline constexpr const char* words = words_block + 21;
 }  // namespace odesk::interface_catalog::carried
 
@@ -24,7 +24,7 @@ inline constexpr std::array<meng::agent::control::Parameter, 1> parameters_inter
     {"on", "bool", std::string_view{carried::words + 159, 13}, false},
 }};
 inline constexpr std::array<meng::agent::control::Parameter, 1> parameters_interface_style{{
-    {"colours", "json", std::string_view{carried::words + 172, 90}, false},
+    {"colours", "json", std::string_view{carried::words + 172, 105}, false},
 }};
 inline constexpr std::array<std::string_view, 1> examples_interface_present{{
     "{\"op\":\"interface.present\",\"version\":0,\"windows\":[]}",
@@ -51,7 +51,7 @@ inline constexpr std::array<std::string_view, 1> steps_take_over_the_ways{{
     "{\"op\":\"interface.present\",\"version\":0,\"windows\":[]}",
 }};
 inline constexpr std::array<meng::agent::control::Task, 1> guide_tasks{{
-    {"take-over-the-ways", "Draw windows' ways yourself from now on", steps_take_over_the_ways, std::string_view{carried::words + 262, 162}},
+    {"take-over-the-ways", "Draw windows' ways yourself from now on", steps_take_over_the_ways, std::string_view{carried::words + 277, 162}},
 }};
 inline constexpr meng::agent::control::Guide guide{"The desktop's interface: a program that draws a layer beneath the windows and one above, and says where windows are drawn while they move. The windows' pictures are the desktop's to put there; what is on the desktop is the subject `desktop`.", guide_tasks};
 }  // namespace odesk::interface_catalog
@@ -59,7 +59,7 @@ inline constexpr meng::agent::control::Guide guide{"The desktop's interface: a p
 // The listing (interface.ops.json), as written beside this file, after its mark (mlibs.apart: data a page
 // carries apart until it is first read — a reader asks for it through mlibs::apart::present).
 namespace odesk::interface_catalog::carried {
-inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "3286\0" "" R"listing({
+inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "3301\0" "" R"listing({
   "kind": "omui.ops",
   "version": 2,
   "product": "interface",
@@ -76,7 +76,7 @@ inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "3286\0" "" R"lis
      "inputSchema": {"type": "object", "properties": {"on": {"type": "boolean", "description": "whether it is"}}, "required": ["on"]}},
     {"name": "interface.style", "description": "The colours of what the desktop draws by itself: titles, edges, the ground where the interface is not", "effect": "reversible", "person": false, "delegated": false, "cost": "instant", "undo": "none: said again with the colours before", "undoable": false, "cancellable": false, "result": "json",
      "examples": [{"op":"interface.style","colours":{"ground":"#16181d"}}],
-     "inputSchema": {"type": "object", "properties": {"colours": {"description": "any of `ground`, `space`, `title`, `title_focused`, `ink`, `edge`, `close`, each \"#rrggbb\""}}, "required": ["colours"]}}
+     "inputSchema": {"type": "object", "properties": {"colours": {"description": "any of `ground`, `space`, `title`, `title_focused`, `ink`, `ink_focused`, `edge`, `close`, each \"#rrggbb\""}}, "required": ["colours"]}}
   ],
   "tiers": [],
   "tasks": [
@@ -89,5 +89,5 @@ inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "3286\0" "" R"lis
 }  // namespace odesk::interface_catalog::carried
 
 export namespace odesk::interface_catalog {
-inline constexpr std::string_view listing{carried::listing + 22, 3286};
+inline constexpr std::string_view listing{carried::listing + 22, 3301};
 }  // namespace odesk::interface_catalog

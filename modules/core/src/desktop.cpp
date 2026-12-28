@@ -7,8 +7,8 @@ import opensal.keys;
 import opensal.surface;
 import osal.letters;
 import openkal.conn;
+import openkal.event;
 import openkal.fs;
-import openkal.timeout;
 import openkal.types;
 
 namespace odesk {
@@ -133,10 +133,16 @@ struct Desktop::State {
     std::vector<Event>                      told_at;                       // where it is, as the one beneath it was told last
 
     // ── where programs come in ──
+    static constexpr std::uint64_t kComes = 1, kLeaves = 2;
     struct Listens {
         std::string        path;
         Run                run;
-        std::jthread       thread;                                         // which ends when it is asked to, and somebody comes
+        kal_event          waits {};                                      // for somebody who comes, and for being told to leave
+        std::jthread       thread;
+        ~Listens() {
+            if (thread.joinable()) kal_event_post(waits, kLeaves), thread.join();
+            if (waits.h) kal_close(kal_handle{kal::kind::event, waits.h});
+        }
     };
     std::vector<std::unique_ptr<Listens>> listens;
 
@@ -150,6 +156,8 @@ struct Desktop::State {
     std::uint32_t                           owned { 0 };
     bool                                    dirty { false };
     std::map<std::tuple<std::string, std::int32_t, std::uint32_t>, Written> written;
+    Written                                                             cross;
+    std::uint32_t                                                       cross_in { 0 };
 
     mutable std::mutex                      mutex;
     std::condition_variable                 rung;
@@ -969,6 +977,21 @@ struct Desktop::State {
         if (known.height == 0) known = options.writes ? options.writes(text, high, colour) : small_letters(text, high, colour);
         return known;
     }
+    // The cross at the end of a title: two strokes, as wide as a thin letter's.
+    const Written& close_mark(std::int32_t side) {
+        if (cross.width == side && cross_in == options.style.close) return cross;
+        cross = {.pixels = std::vector<std::uint32_t>(static_cast<std::size_t>(side) * static_cast<std::size_t>(side)), .width = side, .height = side}, cross_in = options.style.close;
+        const double middle = side / 2.0, reach = side * 0.3, half = std::max(0.6, side / 22.0);
+        for (std::int32_t row = 0; row < side; ++row)
+            for (std::int32_t column = 0; column < side; ++column) {
+                const double from_x = std::abs(column + 0.5 - middle), from_y = std::abs(row + 0.5 - middle);
+                const double along = std::min((from_x + from_y) / 2, reach);    // both strokes are one, folded into a quarter
+                const double there = std::clamp(half + 0.5 - std::hypot(from_x - along, from_y - along), 0.0, 1.0);
+                const auto   part = [&](int shift) { return static_cast<std::uint32_t>(std::lround(static_cast<double>(cross_in >> shift & 255) * there)) << shift; };
+                cross.pixels[static_cast<std::size_t>(row * side + column)] = part(24) | part(16) | part(8) | part(0);
+            }
+        return cross;
+    }
     static Written small_letters(std::string_view text, std::int32_t high, std::uint32_t colour) {
         const auto size = static_cast<std::uint32_t>(std::max(1, high / 7));
         Written    out{.width = static_cast<std::int32_t>(osal::letters_across(text) * size), .height = static_cast<std::int32_t>(7 * size)};
@@ -998,14 +1021,15 @@ struct Desktop::State {
             all.push_back({.at = title, .colour = on ? options.style.title_focused : options.style.title, .opacity = s.opacity});
             const auto inset = title.height / 4;
             const auto name = p.run.confined.empty() ? s.title : std::format("[{}] {}", p.run.confined, s.title);
-            const auto& text = writes(name, title.height - 2 * inset, options.style.ink);
+            const auto& text = writes(name, title.height - 2 * inset, on ? options.style.ink_focused : options.style.ink);
             const Rect  room{title.x + inset, title.y + (title.height - text.height) / 2, std::max(0, std::min(text.width, title.width - title.height - 2 * inset)), text.height};
             all.push_back({.at = room, .pixels = picture::Pixels{text.pixels.data(), static_cast<std::uint32_t>(text.width), room.width, text.height}, .opaque = false, .opacity = s.opacity});
-            all.push_back({.at = {title.x + title.width - title.height + inset, title.y + inset, title.height - 2 * inset, title.height - 2 * inset}, .colour = options.style.close, .opacity = s.opacity});
+            const auto& mark = close_mark(title.height - 2 * inset);
+            all.push_back({.at = {title.x + title.width - title.height + inset, title.y + inset, mark.width, mark.height}, .pixels = picture::Pixels{mark.pixels.data(), static_cast<std::uint32_t>(mark.width), mark.width, mark.height}, .opaque = false, .opacity = s.opacity});
         } else if (!s.window && s.framed) all.push_back({.at = s.around, .colour = options.style.edge});
         if (none(s.at)) return;
         if (s.pixels.empty()) return s.layer == Shape::Layer::windows ? all.push_back({.at = s.at, .colour = kNothing, .opacity = s.opacity}) : void();
-        all.push_back({.at = s.at, .colour = s.layer == Shape::Layer::windows ? kNothing : 0, .pixels = picture::Pixels{s.pixels.data(), static_cast<std::uint32_t>(s.across), s.across, s.down}, .opaque = s.framed || s.layer == Shape::Layer::ground, .opacity = s.opacity});
+        all.push_back({.at = s.at, .colour = s.layer == Shape::Layer::windows ? kNothing : 0, .pixels = picture::Pixels{s.pixels.data(), static_cast<std::uint32_t>(s.across), s.across, s.down}, .opaque = s.framed, .opacity = s.opacity});
     }
     void compose() {
         if (!dirty || flight || !screen || width == 0) return;
@@ -1176,15 +1200,22 @@ std::expected<void, std::string> Desktop::listen(const std::filesystem::path& pa
     (void)kal_fs_remove(kal_dir{at->directory.directory()}, at->name.data(), at->name.size());
     kal_listener listener{};
     if (kal_conn_listen(kal::conn::messages_with_handles.bits, &place, &listener) != kal_ok) return std::unexpected(std::format("nobody can listen at `{}`", path.generic_string()));
-    auto made = std::make_unique<State::Listens>(path.generic_string(), run);
-    made->thread = std::jthread{[this, run = std::move(run), held = link::Held{kal_handle{kal::kind::listener, listener.h}}, listener](std::stop_token ends) {
-        while (!ends.stop_requested()) {
-            kal_conn come{};
-            const auto met = kal_timeout_accept(listener, 5'000'000'000ull, &come);
-            if (met == kal_err_again) continue;
-            if (met != kal_ok) return;
-            auto end = std::make_shared<link::End>(come.h);
-            if (!ends.stop_requested()) admit(std::move(end), run);
+    link::Held waited{kal_handle{kal::kind::listener, listener.h}};
+    auto       made = std::make_unique<State::Listens>(path.generic_string(), run);
+    if (kal_event_open(&made->waits) != kal_ok) return std::unexpected("nothing can be waited for here");
+    made->thread = std::jthread{[this, run = std::move(run), held = std::move(waited), listener, waits = made->waits] {
+        constexpr auto kComes = State::kComes, kLeaves = State::kLeaves;
+        kal_completion done{.size = sizeof(kal_completion)};
+        const auto     next = [&] { return kal_event_wait(waits, &done, 1, ~std::uint64_t{0}) == 1; };
+        for (;;) {
+            if (kal_event_accept(waits, listener, kComes) != kal_ok || !next()) return;
+            if (done.tag == kLeaves) {
+                kal_event_cancel(waits, kComes);
+                if (next() && done.tag == kComes && done.result == 0) link::End{done.word};    // who came just then is not taken in
+                return;
+            }
+            if (done.result != 0) return;
+            admit(std::make_shared<link::End>(done.word), run);
         }
     }};
     const State::Holding held{*state_};
@@ -1203,9 +1234,8 @@ bool Desktop::listens_no_more(const std::filesystem::path& path) {
         state_->listens.erase(found);
         ++state_->version;
     }
-    gone->thread.request_stop();
-    (void)link::meet(gone->path);                                          // it waits for somebody
-    gone->thread.join();
+    const auto left = std::move(gone->path);
+    gone.reset();
     if (const auto at = named(path)) (void)kal_fs_remove(kal_dir{at->directory.directory()}, at->name.data(), at->name.size());
     return true;
 }

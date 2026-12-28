@@ -40,7 +40,7 @@ export default defineOps({
     {
       name: "desktop.state",
       effect: "read",
-      summary: "Everything on the desktop: the view, the workspaces, the windows (number, title, program, workspace, place, how it stands), the programs and on whose behalf each runs. With `since`, whether anything is other than at that version, and nothing more where it is not",
+      summary: "Everything on the desktop: the view, what is in `front`, the `current` workspace, the workspaces, the windows (number, title, program, workspace, place, how it stands), the programs and on whose behalf each runs. With `since`, whether anything is other than at that version, and nothing more where it is not",
       params: [{ name: "since", type: "integer", doc: "a `version` an answer gave", optional: true }],
       result: "json",
       cost: "instant",

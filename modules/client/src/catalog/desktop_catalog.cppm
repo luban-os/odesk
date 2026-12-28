@@ -112,7 +112,7 @@ inline constexpr std::array<meng::agent::control::Way, 1> next_desktop_close{{
 
 // A desktop: programs show their windows upon one plane, in workspaces that arrange them or free beside these. `desktop.state` tells everything there is, without a picture; its `version` is another whenever anything is, and `since` answers only what changed. A window is known by its number, a workspace by its own. What a window shows is asked of its program; `desktop.picture` is for what only looking tells.
 inline constexpr std::array<meng::agent::control::CatalogEntry, 14> catalog{{
-    {{"desktop.state", openas::Effect::read, false}, "Everything on the desktop: the view, the workspaces, the windows (number, title, program, workspace, place, how it stands), the programs and on whose behalf each runs. With `since`, whether anything is other than at that version, and nothing more where it is not", parameters_desktop_state, "json", meng::agent::control::Cost::instant, "", false, false, false, examples_desktop_state},
+    {{"desktop.state", openas::Effect::read, false}, "Everything on the desktop: the view, what is in `front`, the `current` workspace, the workspaces, the windows (number, title, program, workspace, place, how it stands), the programs and on whose behalf each runs. With `since`, whether anything is other than at that version, and nothing more where it is not", parameters_desktop_state, "json", meng::agent::control::Cost::instant, "", false, false, false, examples_desktop_state},
     {{"desktop.wait", openas::Effect::read, false}, "Answers as soon as anything is other than at `since`, with everything there is as desktop.state gives it; after `most` seconds in which nothing was, with `same`", parameters_desktop_wait, "json", meng::agent::control::Cost::bounded, "", false, false, false, examples_desktop_wait},
     {{"desktop.find", openas::Effect::read, false}, "The windows whose title or program has these words, the best first", parameters_desktop_find, "json", meng::agent::control::Cost::instant, "", false, false, false, examples_desktop_find},
     {{"desktop.picture", openas::Effect::read, false}, "What a person sees now, as a PNG (base64): the whole desktop, a window, or a rectangle of the screen", parameters_desktop_picture, "json", meng::agent::control::Cost::bounded, "", false, false, false, examples_desktop_picture},
@@ -151,13 +151,13 @@ inline constexpr meng::agent::control::Guide guide{"A desktop: programs show the
 // The listing (desktop.ops.json), as written beside this file, after its mark (mlibs.apart: data a page
 // carries apart until it is first read — a reader asks for it through mlibs::apart::present).
 namespace odesk::desktop_catalog::carried {
-inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "10531\0" "" R"listing({
+inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "10576\0" "" R"listing({
   "kind": "omui.ops",
   "version": 2,
   "product": "desktop",
   "doc": "A desktop: programs show their windows upon one plane, in workspaces that arrange them or free beside these. `desktop.state` tells everything there is, without a picture; its `version` is another whenever anything is, and `since` answers only what changed. A window is known by its number, a workspace by its own. What a window shows is asked of its program; `desktop.picture` is for what only looking tells.",
   "tools": [
-    {"name": "desktop.state", "description": "Everything on the desktop: the view, the workspaces, the windows (number, title, program, workspace, place, how it stands), the programs and on whose behalf each runs. With `since`, whether anything is other than at that version, and nothing more where it is not", "effect": "read", "person": false, "delegated": false, "cost": "instant", "undo": "", "undoable": false, "cancellable": false, "result": "json",
+    {"name": "desktop.state", "description": "Everything on the desktop: the view, what is in `front`, the `current` workspace, the workspaces, the windows (number, title, program, workspace, place, how it stands), the programs and on whose behalf each runs. With `since`, whether anything is other than at that version, and nothing more where it is not", "effect": "read", "person": false, "delegated": false, "cost": "instant", "undo": "", "undoable": false, "cancellable": false, "result": "json",
      "examples": [{"op":"desktop.state"}, {"op":"desktop.state","since":41}],
      "inputSchema": {"type": "object", "properties": {"since": {"type": "integer", "description": "a `version` an answer gave"}}, "required": []}},
     {"name": "desktop.wait", "description": "Answers as soon as anything is other than at `since`, with everything there is as desktop.state gives it; after `most` seconds in which nothing was, with `same`", "effect": "read", "person": false, "delegated": false, "cost": "bounded", "undo": "", "undoable": false, "cancellable": false, "result": "json",
@@ -221,5 +221,5 @@ inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "10531\0" "" R"li
 }  // namespace odesk::desktop_catalog::carried
 
 export namespace odesk::desktop_catalog {
-inline constexpr std::string_view listing{carried::listing + 23, 10531};
+inline constexpr std::string_view listing{carried::listing + 23, 10576};
 }  // namespace odesk::desktop_catalog

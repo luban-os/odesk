@@ -55,7 +55,7 @@ export default defineOps({
       name: "interface.style",
       effect: "reversible",
       summary: "The colours of what the desktop draws by itself: titles, edges, the ground where the interface is not",
-      params: [{ name: "colours", type: "json", doc: "any of `ground`, `space`, `title`, `title_focused`, `ink`, `edge`, `close`, each \"#rrggbb\"" }],
+      params: [{ name: "colours", type: "json", doc: "any of `ground`, `space`, `title`, `title_focused`, `ink`, `ink_focused`, `edge`, `close`, each \"#rrggbb\"" }],
       result: "json",
       cost: "instant",
       undo: "none: said again with the colours before",

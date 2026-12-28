@@ -48,8 +48,14 @@ std::string json(const Facts& facts, const Window& w) {
 }
 
 std::string json(const Facts& facts) {
-    return std::format(R"({{"version":{},"view":"{}","screen":[{},{}],"camera":[{},{},{}],"workspaces":{},"windows":{},"programs":{},"places":{}}})", facts.version, facts.view, number(facts.screen.width), number(facts.screen.height), number(facts.camera.at.x),
-                       number(facts.camera.at.y), number(facts.camera.zoom),
+    // What a person has in front of them, by name: the workspace, and the window that is typed to.
+    const auto        current = std::ranges::find(facts.workspaces, true, &Facts::Workspace::current);
+    const auto        front = std::ranges::find(facts.windows, true, &Window::focused);
+    const auto* const program = front == facts.windows.end() ? nullptr : program_of(facts, front->run);
+    return std::format(R"({{"version":{},"view":"{}","screen":[{},{}],"camera":[{},{},{}],"current":{},"front":{},"workspaces":{},"windows":{},"programs":{},"places":{}}})", facts.version, facts.view, number(facts.screen.width), number(facts.screen.height), number(facts.camera.at.x),
+                       number(facts.camera.at.y), number(facts.camera.zoom), current == facts.workspaces.end() ? 0 : current->id,
+                       front == facts.windows.end() ? R"({"window":0,"title":"","program":""})"
+                                                    : std::format(R"({{"window":{},"title":{},"program":{}}})", front->id, json_text(front->title), json_text(program ? program->name : "")),
                        listed(facts.workspaces, [](const Facts::Workspace& w) {
                            return std::format(R"({{"workspace":{},"name":{},"rule":"{}","windows":{},"at":{},"current":{}}})", w.id, json_text(w.name), w.rule, w.windows, rect(w.at), w.current);
                        }),
@@ -357,7 +363,7 @@ void InterfaceSubject::operate(std::string_view operation, const Request& reques
     }
     if (operation == "interface.style") {
         Style style = desktop_.style();
-        const std::array<std::pair<std::string_view, std::uint32_t*>, 7> parts{{{"ground", &style.ground}, {"space", &style.space}, {"title", &style.title}, {"title_focused", &style.title_focused},
+        const std::array<std::pair<std::string_view, std::uint32_t*>, 8> parts{{{"ground", &style.ground}, {"space", &style.space}, {"title", &style.title}, {"title_focused", &style.title_focused}, {"ink_focused", &style.ink_focused},
                                                                                 {"ink", &style.ink}, {"edge", &style.edge}, {"close", &style.close}}};
         for (const auto& [name, value] : request["colours"].members()) {
             const auto part = std::ranges::find(parts, name, &std::pair<std::string_view, std::uint32_t*>::first);

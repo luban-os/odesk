@@ -195,5 +195,5 @@ UTest Agent__AnInterfaceSaysWhereWindowsAre{"Agent.AnInterfaceSaysWhereWindowsAr
     expect(table.ask({{"op", "interface.style"}, {"colours", {{"ground", "#102030"}, {"space", "#102030"}}}})["exit"] == 0);
     expect(table.desktop->style().ground == 0xff102030u);
     expect(table.ask({{"op", "interface.style"}, {"colours", {{"ground", "blue"}}}})["exit"] != 0);
-    expect(sooner([&] { return table.desktop->picture(odesk::layout::Rect{2, 2, 4, 4}).pixels[0] == 0xff102030u; })) << std::hex << table.desktop->picture(odesk::layout::Rect{2, 2, 4, 4}).pixels[0];
+    expect(sooner([&] { return table.desktop->picture(odesk::layout::Rect{2, 2, 4, 4}).pixels[0] == 0xff102030u; })) << std::format("{:x}", table.desktop->picture(odesk::layout::Rect{2, 2, 4, 4}).pixels[0]);
 }};
