@@ -65,7 +65,11 @@ jobs:
       # Every package: the window and cursor-make have no test that builds them.
       - name: Build the desktop
         if: runner.os == 'Linux'
-        run: mcpp build --workspace
+        run: |
+          # Two builds: odesk's letters leave HarfBuzz's FreeType out, which xdesk's compositor draws with, and one
+          # build has one HarfBuzz.
+          mcpp build --workspace --exclude odesk.letters --exclude odesk.program
+          mcpp build -p odesk.program
 
       # Every case (mtest's set `full`), as one group per job: a job's gate judges the ledgers whose
       # hosts it is (requirements on Linux, windows.txt on Windows) and notes the others.

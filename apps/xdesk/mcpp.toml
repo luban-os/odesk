@@ -14,7 +14,7 @@ main = "src/main.cpp"
 xdesk-compositor = { path = "../../modules/compositor" }
 opensal.opensal          = { git = "https://github.com/luban-os/base.git", rev = "f271d81179af81d887631957d108695c8603bfc0" }
 xdesk-base       = { path = "../../modules/base" }
-mcpplibs.os      = "0.4.22"
+mcpplibs.os      = "0.4.24"
 luban.telemetry        = { git = "https://github.com/luban-os/base.git", rev = "f271d81179af81d887631957d108695c8603bfc0" }
 luban.xbus             = { git = "https://github.com/luban-os/base.git", rev = "f271d81179af81d887631957d108695c8603bfc0" }
 

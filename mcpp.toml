@@ -32,7 +32,7 @@ xdesk-layout   = { path = "modules/layout" }
 opensal-wlr    = { path = "modules/opensal-wlr" }
 cursorkit      = { path = "modules/cursor" }
 tray           = { path = "modules/tray" }
-mcpplibs.os    = "0.4.22"
+mcpplibs.os    = "0.4.24"
 # base, by a commit of its main (D84)
 luban.i18n    = { git = "https://github.com/luban-os/base.git", rev = "f271d81179af81d887631957d108695c8603bfc0" }
 luban.testkit = { git = "https://github.com/luban-os/base.git", rev = "f271d81179af81d887631957d108695c8603bfc0" }

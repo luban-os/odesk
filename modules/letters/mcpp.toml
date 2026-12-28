@@ -16,7 +16,7 @@ sources = ["src/*.cppm"]
 [dependencies]
 odesk.core   = { path = "../core" }
 mcpplibs.mrender = { git = "https://github.com/meng-engine/mrender", rev = "8515f74e1534ea9d8fe933d02f8e97ec850d9e14" }
-"mrender.text" = { git = "https://github.com/meng-engine/mrender", rev = "8515f74e1534ea9d8fe933d02f8e97ec850d9e14" }
+mrender.text = { git = "https://github.com/meng-engine/mrender", rev = "8515f74e1534ea9d8fe933d02f8e97ec850d9e14" }
 "mlibs.text" = { git = "https://github.com/meng-engine/mlibs", rev = "be0aa312b283c04688712839196469b274e3573e" }  # the commit mrender names
 mlibs.text.harfbuzz = { git = "https://github.com/meng-engine/mlibs", rev = "be0aa312b283c04688712839196469b274e3573e" }
 mlibs.geom   = { git = "https://github.com/meng-engine/mlibs", rev = "be0aa312b283c04688712839196469b274e3573e" }
