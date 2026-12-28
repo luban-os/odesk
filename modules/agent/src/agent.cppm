@@ -58,6 +58,7 @@ public:
     };
     void ask(Asked question);
     bool may_see(const openas::Actor& actor) const;   // what the person points at
+    openas::Effect most(const openas::Actor& actor) const;    // what one may do unasked in a program they are brought to
     void saw(const openas::Actor& actor, std::string_view why);
     void stop(bool stops, std::string_view by);
     bool stopped() const;
@@ -103,9 +104,28 @@ private:
         std::chrono::steady_clock::time_point until;
         meng::agent::Answer                   answer;
     };
-    Desktop&           desktop_;
-    Oversight*         oversight_;
-    std::vector<Waits> waits_;
+    // What passes between one who asks here and a program (`desktop.request`), in the protocol the program speaks.
+    struct Conversation {
+        struct Asked {
+            std::uint64_t                         number { 0 };
+            std::string                           records;                 // those that came, with commas
+            std::chrono::steady_clock::time_point until;
+            meng::agent::Answer                   answer;
+        };
+        std::uint64_t                       run { 0 }, last { 0 };
+        std::string                         who, rest;                     // `rest`: of a line that is not whole yet
+        std::shared_ptr<osal::link::End>    end;
+        std::unique_ptr<osal::link::Inbox>  inbox;
+        std::vector<Asked>                  asked;
+        std::chrono::steady_clock::time_point used;
+    };
+    void requests(const Facts::Window& window, const meng::agent::Request& request, meng::agent::Answer& answer);
+    void hears(Conversation& conversation);
+
+    Desktop&                                   desktop_;
+    Oversight*                                 oversight_;
+    std::vector<Waits>                         waits_;
+    std::vector<std::unique_ptr<Conversation>> conversations_;
 };
 // The desktop's own interface, at the one place it asks (interface.ops.xdef.ts): each frame of the ways it draws.
 class InterfaceSubject final : public meng::agent::Carded<meng::agent::Subject> {

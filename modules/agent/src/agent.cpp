@@ -64,7 +64,7 @@ std::string json(const Facts& facts) {
                        }),
                        listed(facts.windows, [&](const Window& w) { return json(facts, w); }),
                        listed(facts.programs, [](const Facts::Program& p) {
-                           return std::format(R"({{"run":{},"name":{},"actor":{},"confined":{}}})", p.run, json_text(p.name), json_text(p.actor), json_text(p.confined));
+                           return std::format(R"({{"run":{},"name":{},"actor":{},"confined":{}{}}})", p.run, json_text(p.name), json_text(p.actor), json_text(p.confined), p.speaks.empty() ? std::string() : std::format(R"(,"speaks":{})", json_text(p.speaks)));
                        }),
                        listed(facts.places, [](const Facts::Place& p) { return std::format(R"({{"name":{},"path":{},"actor":{},"role":{}}})", json_text(p.run.name), json_text(p.path), json_text(p.run.actor), json_text(p.run.role)); }));
 }
@@ -221,6 +221,7 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
         answer.data(std::format(R"({{"version":{},"width":{},"height":{},"mime":"image/png","base64":"{}"}})", facts.version, picture.width, picture.height, base64(png)));
         return answer.result();
     }
+    if (operation == "desktop.request") return requests(*window, request, answer);
     if (operation == "desktop.focus") {
         const auto before = std::ranges::find(facts.windows, true, &Window::focused);
         desktop_.focus(window->id);
@@ -366,7 +367,83 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
     answer.fail(openas::error_code::not_found, std::format("the desktop has no operation `{}`", operation));
 }
 
+// ── a program asked in its own words ──
+
+namespace {
+
+constexpr auto kPatience = std::chrono::seconds{30};     // for a program to answer
+constexpr auto kIdle = std::chrono::minutes{5};          // a conversation nobody uses is ended
+
+opensal::surface::May may_of(openas::Effect most) {
+    using opensal::surface::May;
+    switch (most) {
+        case openas::Effect::read: return May::read;
+        case openas::Effect::reversible: return May::reversible;
+        case openas::Effect::irreversible: return May::irreversible;
+        case openas::Effect::external: return May::external;
+    }
+    return May::read;
+}
+
+}  // namespace
+
+void DesktopSubject::requests(const Window& window, const Request& request, Answer& answer) {
+    const auto wrong = [&](std::string_view text) { answer.fail(openas::error_code::invalid_argument, text); };
+    const auto says = request["says"];
+    if (!says.is_object() || !says["op"].is_string()) return wrong(R"(`says` is a request of the program's protocol: {"op":"describe"})");
+    if (says["actor"] || says["id"]) return wrong("who asks, and the request's number, are said by the desktop");
+    const auto& actor = request.actor;
+    const auto  who = openas::short_form(actor);
+    auto        found = std::ranges::find_if(conversations_, [&](const auto& one) { return one->run == window.run && one->who == who && !one->inbox->over(); });
+    if (found == conversations_.end()) {
+        auto end = desktop_.read(window.run, who, may_of(oversight_ ? oversight_->most(actor) : openas::Effect::external));
+        if (!end)
+            return answer.fail(openas::error_code::not_found, end.error(), openas::exit_code::failed,
+                               std::format(R"([{{"why":"look at what it shows","request":{{"op":"desktop.picture","window":{}}}}}])", window.id));
+        auto made = std::make_unique<Conversation>();
+        made->run = window.run, made->who = who, made->end = *std::move(end);
+        made->inbox = std::make_unique<osal::link::Inbox>(made->end, [&desktop = desktop_] { desktop.wake(); });
+        conversations_.push_back(std::move(made));
+        found = std::prev(conversations_.end());
+    }
+    Conversation& conversation = **found;
+    const auto    number = ++conversation.last;
+    std::string   line = says.dump();
+    line = std::format(R"({{"id":{},)", number) + line.substr(1) + "\n";
+    for (std::string_view left = line; !left.empty(); left.remove_prefix(std::min(left.size(), osal::link::End::kMostBytes)))
+        if (!conversation.end->send(std::as_bytes(std::span(left.substr(0, osal::link::End::kMostBytes))))) return answer.fail(openas::error_code::failed, "the program is gone");
+    conversation.used = std::chrono::steady_clock::now();
+    conversation.asked.push_back({.number = number, .records = {}, .until = conversation.used + kPatience, .answer = answer.later()});
+}
+
+// What a program answered, each record with the request it is of; the last of a request is its result.
+void DesktopSubject::hears(Conversation& conversation) {
+    while (const auto received = conversation.inbox->next()) conversation.rest.append(reinterpret_cast<const char*>(received->bytes.data()), received->bytes.size());
+    std::size_t from = 0;
+    for (auto end = conversation.rest.find('\n'); end != std::string::npos; from = end + 1, end = conversation.rest.find('\n', from)) {
+        const std::string line = conversation.rest.substr(from, end - from);
+        const auto        record = mlibs::json::Document::parse(line, "a program's answer");
+        if (!record || !record->root().is_object()) continue;
+        const auto asked = std::ranges::find(conversation.asked, static_cast<std::uint64_t>(record->root()["re"].integer().value_or(0)), &Conversation::Asked::number);
+        if (asked == conversation.asked.end()) continue;
+        asked->records += (asked->records.empty() ? "" : ",") + line;
+        if (record->root()["kind"].text().value_or("") != "result") continue;
+        asked->answer.data(std::format(R"({{"run":{},"answers":[{}]}})", conversation.run, asked->records));
+        asked->answer.result();
+        conversation.asked.erase(asked);
+    }
+    conversation.rest.erase(0, from);
+    const auto now = std::chrono::steady_clock::now();
+    std::erase_if(conversation.asked, [&](Conversation::Asked& one) {
+        if (!conversation.inbox->over() && now < one.until) return false;
+        one.answer.fail(conversation.inbox->over() ? openas::error_code::failed : openas::error_code::timeout, conversation.inbox->over() ? "the program ended the conversation" : "the program does not answer");
+        return true;
+    });
+}
+
 void DesktopSubject::poll() {
+    for (const auto& one : conversations_) hears(*one);
+    std::erase_if(conversations_, [now = std::chrono::steady_clock::now()](const auto& one) { return one->asked.empty() && (one->inbox->over() || now - one->used > kIdle); });
     if (waits_.empty()) return;
     const auto version = desktop_.version();
     const auto now = std::chrono::steady_clock::now();
@@ -381,8 +458,12 @@ void DesktopSubject::poll() {
     });
 }
 std::optional<std::chrono::steady_clock::time_point> DesktopSubject::next() const {
-    const auto first = std::ranges::min_element(waits_, {}, &Waits::until);
-    return first == waits_.end() ? std::nullopt : std::optional{first->until};
+    std::optional<std::chrono::steady_clock::time_point> first;
+    const auto by = [&](std::chrono::steady_clock::time_point until) { first = first ? std::min(*first, until) : until; };
+    for (const auto& one : waits_) by(one.until);
+    for (const auto& one : conversations_)
+        for (const auto& asked : one->asked) by(asked.until);
+    return first;
 }
 
 // ── the interface ──

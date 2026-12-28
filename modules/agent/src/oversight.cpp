@@ -81,6 +81,18 @@ bool Oversight::may_see(const openas::Actor& actor) const {
     const auto found = std::ranges::find(state_->agents, actor.name, &State::Agent::name);
     return found != state_->agents.end() && (found->role == Role::admin || found->role == Role::owner);
 }
+openas::Effect Oversight::most(const openas::Actor& actor) const {
+    if (actor.kind == openas::Kind::person) return openas::Effect::external;
+    const auto found = std::ranges::find(state_->agents, actor.name, &State::Agent::name);
+    if (found == state_->agents.end()) return openas::Effect::read;
+    switch (found->role) {
+        case Role::admin: return openas::Effect::external;
+        case Role::ordinary: return openas::Effect::reversible;
+        case Role::observer:
+        case Role::owner: return openas::Effect::read;
+    }
+    return openas::Effect::read;
+}
 void Oversight::saw(const openas::Actor& actor, std::string_view why) {
     state_->books.facts->record({.id = 0, .subject = "desktop", .operation = "desktop.pointed", .effect = openas::Effect::read, .actor = actor, .through = {}, .outcome = "done", .text = std::string(why),
                                  .request = {}, .at = {}, .basis = "its role", .seal = {}});

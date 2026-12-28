@@ -72,6 +72,7 @@ struct Program {
     bool                        over { false };                            // its stage is gone
     link::Memories              memories;
     std::vector<Shape>          shapes;                                    // the last is before the others of it
+    std::shared_ptr<osal::Readers> readers;                                // who reads what it means
     std::jthread                serves;
 };
 
@@ -1332,12 +1333,17 @@ std::uint64_t Desktop::admit(std::shared_ptr<osal::link::End> program, Run run) 
     const auto number = ++state.runs;
     auto made = std::make_unique<Program>();
     made->number = number, made->run = std::move(run), made->end = program;
+    made->readers = std::make_shared<osal::Readers>([&state] {
+        const std::lock_guard other{state.mutex};
+        ++state.version;
+        state.ring();
+    });
     if (state.keyboard_layout) State::tell(*made, *state.keyboard_layout);
     State::tell(*made, input::Capabilities{.device = kKeyboard, .kinds = input::kind::keyboard});
     State::tell(*made, state.looks());
     if (state.clipboard) State::tell(*made, state.offer_of(*state.clipboard));
     auto& kept = *(state.programs[number] = std::move(made));
-    kept.serves = std::jthread([&state, number, program = std::move(program), manner = osal::Manner{.confined = kept.run.confined, .parts = {}}]() mutable {
+    kept.serves = std::jthread([&state, number, program = std::move(program), manner = osal::Manner{.confined = kept.run.confined, .parts = {}, .readers = kept.readers}]() mutable {
         osal::serve(std::move(program), [&state, number](std::function<void()> woken) -> std::expected<std::unique_ptr<osal::Stage>, std::string> {
             const std::lock_guard held{state.mutex};
             auto* const p = state.program(number);
@@ -1353,6 +1359,16 @@ std::uint64_t Desktop::admit(std::shared_ptr<osal::link::End> program, Run run) 
     });
     ++state.version;
     return number;
+}
+
+std::expected<std::shared_ptr<osal::link::End>, std::string> Desktop::read(std::uint64_t run, std::string who, opensal::surface::May most) {
+    std::shared_ptr<osal::Readers> readers;
+    {
+        const std::lock_guard held{state_->mutex};
+        if (const auto* const p = state_->program(run); p && !p->over) readers = p->readers;
+    }
+    if (!readers) return std::unexpected("no program of this number is here");
+    return readers->bring(std::move(who), most);
 }
 
 bool Desktop::dismiss(std::uint64_t run) {
@@ -1415,7 +1431,7 @@ Facts Desktop::facts() const {
     }
     for (const auto& [number, p] : state.programs) {
         if (p->run.shell) continue;                                        // it is no program of a person's
-        out.programs.push_back({.run = number, .name = p->run.name, .actor = p->run.actor, .confined = p->run.confined});
+        out.programs.push_back({.run = number, .name = p->run.name, .actor = p->run.actor, .confined = p->run.confined, .speaks = p->readers->speaks().protocol});
         for (const auto& s : p->shapes)
             if (s.window)
                 out.windows.push_back({.id = s.window, .run = number, .title = s.title, .workspace = state.plane.workspace_of(s.window).value_or(0), .at = s.place,

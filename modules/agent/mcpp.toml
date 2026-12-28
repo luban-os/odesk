@@ -21,13 +21,13 @@ openwx.openwx    = { path = "../openwx" }
 meng.agent       = { git = "https://github.com/meng-engine/magent.git", rev = "fc4beaa7320455708790226341f14af848b422e3", features = ["host"] }
 mlibs.json       = { git = "https://github.com/meng-engine/mlibs", rev = "be0aa312b283c04688712839196469b274e3573e" }  # the commit magent names
 openlifa.openas  = "0.2.8"
-openlifa.opensal = { git = "https://github.com/openlifa/opensal.git", rev = "a58868b1e8d92fc601ea9495b2aaa33055db6b41" }
-osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "d3ee6efdd9bcd7b01c8aa6b66b28909544bec69d" }
+openlifa.opensal = "0.8.1"
+osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "6ebb18c6bcace101ebd708db971973e7a82712ee" }
 
 [test]
 programs = "directory"
 
 [dev-dependencies]
-osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "d3ee6efdd9bcd7b01c8aa6b66b28909544bec69d" }
+osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "6ebb18c6bcace101ebd708db971973e7a82712ee" }
 nlohmann.json    = "3.12.0"
 mcpplibs.mtest   = "0.11.6"

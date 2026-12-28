@@ -31,7 +31,10 @@ struct Program {
     std::string                             text;
     int                                     clicks { 0 };
     bool                                    asked { false };
+    std::shared_ptr<openhal::link::End>     reader;     // one who reads what it means
+    std::string                             reads;      // who, and the most they may do
     std::mutex                              mutex;
+    std::jthread                            answers;
     std::jthread                            runs;
 
     Program(odesk::Desktop& desktop, std::string title, std::uint32_t colour, std::string actor = {}) {
@@ -46,7 +49,9 @@ struct Program {
         runs = std::jthread([this, colour](std::stop_token ends) {
             std::uint32_t drawn = 0;
             while (!ends.stop_requested() && !to->over()) {
-                if (const auto message = to->wait(20ms)) {
+                std::vector<openhal::link::Held> handles;
+                if (const auto message = to->wait(20ms, &handles)) {
+                    if (const auto* r = std::get_if<opensal::surface::Reader>(&*message); r && !handles.empty()) answers_to(*r, handles.front().release().h);
                     const std::lock_guard held(mutex);
                     window->hear(*message);
                     if (const auto* t = std::get_if<opensal::surface::Text>(&*message); t && t->typed) text += t->text;
@@ -61,6 +66,24 @@ struct Program {
             }
         });
         expect(fatal(sooner([&] { return std::ranges::any_of(desktop.facts().windows, [&](const auto& w) { return w.title == title && w.frames > 0; }); }))) << title;
+    }
+    // A subject of its own words: every request is answered with who asks and what they asked, a word at a time.
+    void answers_to(const opensal::surface::Reader& r, std::uintptr_t connection) {
+        const std::lock_guard held(mutex);
+        reads = std::format("{} {}", r.who, std::to_underlying(r.most));
+        reader = std::make_shared<openhal::link::End>(connection);
+        answers = std::jthread([end = reader] {
+            while (const auto received = end->receive()) {
+                const auto asked = Json::parse(std::string(reinterpret_cast<const char*>(received->bytes.data()), received->bytes.size()));
+                if (asked["op"] == "silence") continue;
+                const std::string said = Json{{"re", asked["id"]}, {"kind", "data"}, {"data", {{"heard", asked["op"]}}}}.dump() + "\n" + Json{{"re", asked["id"]}, {"kind", "result"}, {"exitCode", 0}}.dump() + "\n";
+                for (std::size_t at = 0; at < said.size(); at += 7) end->send(std::as_bytes(std::span(said).subspan(at, std::min<std::size_t>(7, said.size() - at))));
+            }
+        });
+    }
+    ~Program() {
+        runs = {};
+        if (reader) reader->shut();
     }
     auto told(auto Program::* what) {
         const std::lock_guard held(mutex);
@@ -184,6 +207,23 @@ UTest Agent__WhoWaitsIsToldOfWhatIsOther{"Agent.WhoWaitsIsToldOfWhatIsOther", ta
     }};
     const auto told = table.ask({{"op", "desktop.wait"}, {"since", known}, {"most", 5}});
     expect(told["version"].get<std::uint64_t>() > known && told["workspaces"][0]["name"] == "letters") << told.dump();
+}};
+
+UTest Agent__AProgramIsAskedInItsOwnWords{"Agent.AProgramIsAskedInItsOwnWords", tag{"agent"}, [] {
+    Table table;
+    Program notes(*table.desktop, "Notes", 0xff204060);
+    const auto silent = table.ask({{"op", "desktop.request"}, {"window", 1}, {"says", {{"op", "describe"}}}});
+    expect(silent["exit"] == 1 && silent["error"]["code"] == "not-found") << silent.dump();
+    notes.to->say(opensal::surface::Speaks{.protocol = "notes@1", .surface = notes.window->number()});
+    expect(fatal(sooner([&] { return table.ask({{"op", "desktop.state"}})["programs"][0].value("speaks", "") == "notes@1"; })));
+
+    const auto first = table.ask({{"op", "desktop.request"}, {"window", 1}, {"says", {{"op", "describe"}}}});
+    expect(first["exit"] == 0 && first["answers"].size() == 2 && first["answers"][0]["data"]["heard"] == "describe") << first.dump();
+    expect(notes.told(&Program::reads).starts_with("agent:ada ")) << notes.told(&Program::reads);
+    const auto second = table.ask({{"op", "desktop.request"}, {"window", 1}, {"says", {{"op", "note.list"}}}});
+    expect(second["answers"][0]["data"]["heard"] == "note.list") << second.dump();
+    expect(table.ask({{"op", "desktop.request"}, {"window", 1}, {"says", {{"op", "x"}, {"actor", "person:kun"}}}})["exit"] == 1) << "in another's name";
+    expect(table.ask({{"op", "desktop.request"}, {"window", 1}, {"says", "describe"}})["exit"] == 1);
 }};
 
 UTest Agent__AnInterfaceSaysWhereWindowsAre{"Agent.AnInterfaceSaysWhereWindowsAre", tag{"agent"}, [] {

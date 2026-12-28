@@ -61,6 +61,7 @@ struct Facts {
     struct Program {
         std::uint64_t run { 0 };
         std::string   name, actor, confined;
+        std::string   speaks;                         // by which protocol what it means is read (opensal §13); empty: it does not say
     };
     // Where programs come in (`listen`): whoever does is who that place says.
     struct Place {
@@ -154,6 +155,9 @@ public:
     bool listens_no_more(const std::filesystem::path& path);    // those it admitted stay
     // Its windows go, and it is told that nothing serves it.
     bool dismiss(std::uint64_t run);
+    // One who reads what a program means is brought to it: their end of a conversation with it by the protocol it speaks. It is
+    // told who they are and the most they may do there; what is said passes by nobody else.
+    std::expected<std::shared_ptr<osal::link::End>, std::string> read(std::uint64_t run, std::string who, opensal::surface::May most);
 
     // What has come is taken, and what is other is drawn; waits for it, at most so long. False when its display is gone or a
     // person closed it.

@@ -20,6 +20,15 @@ export default defineOps({
       steps: [{ op: "desktop.state" }],
     },
     {
+      name: "use-a-program",
+      summary: "Do something in a program never seen before, without looking at it",
+      doc: "desktop.find its window, ask the program what it is by desktop.request with `describe`, read what is there with `snapshot`, then act by the operations it named.",
+      steps: [
+        { op: "desktop.find", words: "notes" },
+        { op: "desktop.request", window: { $last: "/windows/0/window" }, says: { op: "describe" } },
+      ],
+    },
+    {
       name: "bring-forward",
       summary: "Show somebody a window: its workspace comes up and it is typed to",
       doc: "desktop.find a window by words of its title or program, then desktop.focus it.",
@@ -99,6 +108,15 @@ export default defineOps({
       result: "json",
       cost: "bounded",
       examples: [{ op: "desktop.picture", window: 1 }],
+    },
+    {
+      name: "desktop.request",
+      effect: "read",
+      summary: "A window's program asked in its own words: one request of the protocol it speaks (`speaks` of the program in desktop.state), and its answers as they are. Begin with `describe`. The program is told who asks and the most they may do, and decides by itself; what it refuses it says",
+      params: [window, { name: "says", type: "json", doc: "the request, without `id` and `actor`: {\"op\":\"describe\"}" }],
+      result: "json",
+      cost: "bounded",
+      examples: [{ op: "desktop.request", window: 1, says: { op: "describe" } }, { op: "desktop.request", window: 1, says: { op: "snapshot" } }],
     },
     {
       name: "desktop.focus",
