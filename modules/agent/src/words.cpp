@@ -95,12 +95,26 @@ const Tongue& tongue_of(std::string_view locale) {
     return *std::ranges::find_if(tongues(), [&](const Tongue& each) { return locale.starts_with(each.begins); });
 }
 std::string said(std::string_view text, const auto&... what) { return std::vformat(text, std::make_format_args(what...)); }
-std::string shortened(std::string text) {
-    if (text.size() <= 300) return text;
-    auto cut = std::size_t{300};
-    while (cut > 0 && (static_cast<unsigned char>(text[cut]) & 0xc0) == 0x80) --cut;
-    return text.substr(0, cut) + " …";
+// Another's words among the desktop's: one line, in the order it is written; no sign that breaks a line or turns its direction
+// (U+202A to U+202E, U+2066 to U+2069) has any effect there.
+std::string plain(std::string_view text) {
+    std::string out;
+    for (std::size_t at = 0; at < text.size(); ++at) {
+        const auto rest = text.substr(at);
+        const bool turns = rest.size() > 2 && ((rest.starts_with("\xe2\x80") && rest[2] >= '\xaa' && rest[2] <= '\xae') || (rest.starts_with("\xe2\x81") && rest[2] >= '\xa6' && rest[2] <= '\xa9'));
+        if (turns) at += 2;
+        else out += static_cast<unsigned char>(text[at]) < 0x20 || text[at] == 0x7f ? ' ' : text[at];
+    }
+    return out;
 }
+std::string shortened(std::string_view text, std::size_t most = 300) {
+    auto out = plain(text);
+    if (out.size() <= most) return out;
+    while (most > 0 && (static_cast<unsigned char>(out[most]) & 0xc0) == 0x80) --most;
+    return out.substr(0, most) + " …";
+}
+constexpr std::size_t kName = 80;                         // of a title: it says which one, and is a program's own
+constexpr std::size_t kReadWhole = 1000;                  // a question a person reads whole, bytes
 
 // What an edit of the interface is of: its parts, not their files (`bar, find`).
 std::string parts_of(const mlibs::json::Node& edit) {
@@ -115,11 +129,11 @@ std::string parts_of(const mlibs::json::Node& edit) {
 
 const Phrases& phrases_in(std::string_view locale) { return tongue_of(locale).phrases; }
 
-std::string words_of_end(std::string_view program, std::string_view locale) { return said(tongue_of(locale).ends, program); }
+std::string words_of_end(std::string_view program, std::string_view locale) { return said(tongue_of(locale).ends, shortened(program, kName)); }
 std::string words_of_answer(bool yes, std::string_view who, std::string_view what, std::string_view locale) { return said(yes ? tongue_of(locale).allowed : tongue_of(locale).refused, who, what); }
 std::string words_of_look(std::string_view who, std::string_view why, std::string_view locale) { return shortened(said(tongue_of(locale).saw, who, why)); }
 
-std::optional<std::string> words_of(std::string_view operation, std::string_view request, const Facts& facts, std::string_view locale) {
+std::optional<std::string> words_of(std::string_view operation, std::string_view request, const Facts& facts, std::string_view locale, bool whole) {
     const auto& tongue = tongue_of(locale);
     const auto  known = std::ranges::find(tongue.asks, operation, &Asks::operation);
     if (known == tongue.asks.end()) return std::nullopt;
@@ -130,10 +144,11 @@ std::optional<std::string> words_of(std::string_view operation, std::string_view
         if (!value) return key == "window" ? said(tongue.quote, "…") : std::string{};
         const auto number = value.integer();
         if (key == "window" && number)
-            if (const auto it = std::ranges::find(facts.windows, static_cast<WindowId>(*number), &Facts::Window::id); it != facts.windows.end()) return said(tongue.quote, it->title);
+            if (const auto it = std::ranges::find(facts.windows, static_cast<WindowId>(*number), &Facts::Window::id); it != facts.windows.end()) return said(tongue.quote, shortened(it->title, kName));
         if (key == "program" && number)
-            if (const auto it = std::ranges::find(facts.programs, static_cast<std::uint64_t>(*number), &Facts::Program::run); it != facts.programs.end()) return said(tongue.quote, it->name);
-        return shortened(value.text() ? std::string(*value.text()) : value.dump());
+            if (const auto it = std::ranges::find(facts.programs, static_cast<std::uint64_t>(*number), &Facts::Program::run); it != facts.programs.end()) return said(tongue.quote, shortened(it->name, kName));
+        const auto text = value.text() ? std::string(*value.text()) : value.dump();
+        return whole ? plain(text) : shortened(text);
     };
     std::string out;
     for (std::size_t at = 0; at < known->text.size();) {
@@ -147,8 +162,8 @@ std::optional<std::string> words_of(std::string_view operation, std::string_view
 
 namespace {
 
-// A request of a program's own, by what the program says of it (the approval's basis, `name: what it says`); of the desktop's
-// interface, in the desktop's. None: it is something else.
+// A request of a program's own, by what the program says of it (the approval's basis, `name: what it says`) and what it is given;
+// of the desktop's interface, in the desktop's. None: it is something else.
 std::optional<std::string> words_within(const meng::agent::Approval& asked, const Facts& facts, std::string_view locale) {
     if (asked.operation != "desktop.request") return std::nullopt;
     const auto& tongue = tongue_of(locale);
@@ -156,12 +171,16 @@ std::optional<std::string> words_within(const meng::agent::Approval& asked, cons
     if (!request) return std::nullopt;
     const auto says = request->root()["says"];
     if (!request->root()["window"])
-        if (auto of_interface = words_of(says["op"].text().value_or(""), says.dump(), facts, locale)) return of_interface;
+        if (auto of_interface = words_of(says["op"].text().value_or(""), says.dump(), facts, locale, true)) return of_interface;
     const auto cut = asked.basis.find(": ");
     auto       name = asked.basis.substr(0, cut);
     if (const auto number = request->root()["window"].integer())
         if (const auto it = std::ranges::find(facts.windows, static_cast<WindowId>(*number), &Facts::Window::id); it != facts.windows.end()) name = it->title;
-    return said(tongue.within, said(tongue.quote, name), shortened(cut == asked.basis.npos || cut + 2 >= asked.basis.size() ? std::string(says["op"].text().value_or("")) : asked.basis.substr(cut + 2)));
+    auto out = said(tongue.within, said(tongue.quote, shortened(name, kName)), shortened(cut == asked.basis.npos || cut + 2 >= asked.basis.size() ? says["op"].text().value_or("") : std::string_view(asked.basis).substr(cut + 2)));
+    char between = '\n';
+    for (const auto& [key, value] : says.members())
+        if (key != "op" && key != "why") out += std::format("{}{}: {}", std::exchange(between, ' '), plain(key), plain(value.text() ? std::string(*value.text()) : value.dump()));
+    return out;
 }
 
 }  // namespace
@@ -169,16 +188,18 @@ std::optional<std::string> words_within(const meng::agent::Approval& asked, cons
 Question question_of(const meng::agent::Approval& asked, const Facts& facts, std::string_view locale) {
     const auto& tongue = tongue_of(locale);
     // What it has no words for, another subject's, is said as it was asked.
-    Question out{.number = 0, .who = asked.actor.name, .what = words_within(asked, facts, locale).or_else([&] { return words_of(asked.operation, asked.request, facts, locale); }).value_or(std::format("{} {}", asked.operation, shortened(asked.request))), .why = {}, .choices = {}};
+    Question out{.number = 0, .who = asked.actor.name, .what = words_within(asked, facts, locale).or_else([&] { return words_of(asked.operation, asked.request, facts, locale, true); }).value_or(std::format("{} {}", asked.operation, plain(asked.request))), .why = {}, .choices = {}};
     out.why = std::string(asked.effect == openas::Effect::external ? tongue.external : asked.effect == openas::Effect::irreversible ? tongue.irreversible : tongue.reversible);
     const auto request = mlibs::json::Document::parse(asked.request, "request");
-    if (const auto intent = !request ? std::string{} : std::string(request->root()["intent"].text().value_or(std::string(request->root()["says"]["why"].text().value_or("")))); !intent.empty()) out.why += "\n" + said(tongue.says, asked.actor.name, shortened(std::string(intent)));
+    if (const auto intent = !request ? std::string{} : std::string(request->root()["intent"].text().value_or(std::string(request->root()["says"]["why"].text().value_or("")))); !intent.empty()) out.why += "\n" + said(tongue.says, asked.actor.name, shortened(intent));
     return out;
 }
 
+bool read_whole(const Question& question) { return question.what.size() <= kReadWhole; }
+
 Question question_of(Question asked, const std::expected<Offered, std::string>& file, std::string_view locale) {
     const auto& tongue = tongue_of(locale);
-    if (!file) return asked.why = said(tongue.no_application, file.error()) + "\n" + asked.why, asked;
+    if (!file) return asked.why = said(tongue.no_application, shortened(file.error())) + "\n" + asked.why, asked;
     // The file's name stays beside: it is what was asked for.
     asked.why = std::format("{} · {}\n{}", asked.what, said(tongue.signed_by, file->publisher.substr(0, 16)), asked.why);
     asked.what = said(tongue.installs, file->name, file->version);

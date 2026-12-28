@@ -159,10 +159,10 @@ bool Oversight::looked(std::uint64_t number) {
     (void)tells();
     return true;
 }
-bool Oversight::is_as_asked(std::uint64_t approval, const std::filesystem::path& file) const {
+std::optional<std::string> Oversight::as_asked(std::uint64_t approval, const std::filesystem::path& file) const {
     const auto known = state_->offered.find(approval);
     const auto now = state_->programs ? state_->programs->offers(file) : std::unexpected(std::string{});
-    return known != state_->offered.end() && known->second && now && now->digest == known->second->digest;
+    return known != state_->offered.end() && known->second && now && now->digest == known->second->digest ? std::optional(now->digest) : std::nullopt;
 }
 void Oversight::ended(std::string_view program) { (void)look_at({.number = 0, .who = {}, .why = words_of_end(program, state_->locale), .window = 0, .at = {}, .stays = false}); }
 void Oversight::ask(Asked question) { state_->asked.emplace_back(++state_->last, std::move(question)); }
@@ -273,7 +273,12 @@ std::optional<Clock::time_point> Oversight::tells() {
     const auto facts = waiting.empty() ? Facts{} : state.desktop.facts();
     for (const auto& [number, id] : state.approvals) {
         const auto& each = *std::ranges::find(waiting, id, &kernel::Approval::id);
-        says.questions.push_back(question_of(each, facts, state.locale));
+        auto        question = question_of(each, facts, state.locale);
+        if (!read_whole(question)) {
+            (void)state.books.approvals->answer(id, false, {}, "the desktop: it is longer than a person is shown whole; ask for it in parts");
+            continue;
+        }
+        says.questions.push_back(std::move(question));
         if (each.operation == "desktop.install" && state.programs) {
             const auto request = mlibs::json::Document::parse(each.request, "request");
             const auto known = state.offered.try_emplace(id, std::unexpected(std::string{}));

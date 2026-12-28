@@ -284,8 +284,8 @@ export default defineOps({
       effect: "read",
       summary: "A question to the person, shown by the desktop itself with its choices; answers when they have chosen, with `choice` (from 0) and its `text`, or with `unanswered` after `most` seconds. For what only the person can decide; meanwhile ask over another connection, or go on",
       params: [
-        { name: "text", type: "string", doc: "the question, whole: they may see nothing else" },
-        { name: "choices", type: "json", doc: "two to five short answers, the one you advise last" },
+        { name: "text", type: "string", doc: "the question, whole: they may see nothing else; at most 1000 bytes in twelve lines" },
+        { name: "choices", type: "json", doc: "two to five answers of one line, at most 100 bytes each, the one you advise last" },
         { name: "why", type: "string", doc: "what depends on it", optional: true },
         { name: "most", type: "number", doc: "seconds, at most 3600 (600 when not said)", optional: true },
       ],
@@ -372,10 +372,7 @@ export default defineOps({
       name: "desktop.start",
       effect: "reversible",
       summary: "Starts a program upon the desktop, on behalf of who asks; answers once it has come in, with its number (`program`)",
-      params: [
-        { name: "name", type: "string", doc: "of one of desktop.programs" },
-        { name: "arguments", type: "json", doc: "words it is started with, a list of texts", optional: true },
-      ],
+      params: [{ name: "name", type: "string", doc: "of one of desktop.programs" }],
       result: "json",
       cost: "bounded",
       undo: "desktop.dismiss of its number (the answer's `undo`)",
@@ -392,7 +389,7 @@ export default defineOps({
       ],
       result: "json",
       cost: "bounded",
-      undo: "desktop.previous, or desktop.uninstall where none was before (the answer's `undo`)",
+      undo: "desktop.previous, or desktop.uninstall where none was before (the answer's `undo`); none where it takes the place of the same version",
       examples: [{ op: "desktop.install", file: "notes-0.1.0.bundle" }],
     },
     {

@@ -301,7 +301,7 @@ UTest Agent__WhatAProgramWouldNotDoUnaskedThePersonIsAsked{"Agent.WhatAProgramWo
     const auto waits = asks({{"op", "note.burn"}, {"note", "first"}});
     expect(waits["pending"] == 1 && waits["error"]["code"] == "needs-answer" && subject_of_notes.burnt.empty()) << waits.dump();
     const auto question = odesk::agent::question_of(*books.approvals->find(1), table.desktop->facts(), "en");
-    expect(question.what.contains("“Notes”") && question.what.contains("Burn a note")) << question.what;
+    expect(question.what.contains("“Notes”") && question.what.contains("Burn a note") && question.what.contains("note: first")) << question.what;
     expect(asks({{"op", "note.burn"}, {"note", "first"}}, 1)["exit"] != 0) << "nobody has said yes";
     expect(books.approvals->answer(1, true, "once", "person").has_value());
     expect(asks({{"op", "note.burn"}, {"note", "second"}}, 1)["exit"] != 0 && subject_of_notes.burnt.empty()) << "a yes is for what was read";
@@ -310,6 +310,17 @@ UTest Agent__WhatAProgramWouldNotDoUnaskedThePersonIsAsked{"Agent.WhatAProgramWo
     expect(asks({{"op", "note.burn"}, {"note", "first"}}, 1)["exit"] != 0) << "once";
     // Of an operation there is not, and one that fails, the person is not asked.
     expect(!asks({{"op", "note.none"}}).contains("pending") && books.approvals->list({}, true).empty());
+    // What is longer than a person reads whole is not put to them, and whoever asked is told.
+    const auto much = asks({{"op", "note.burn"}, {"note", std::string(2000, 'x') + " and the second"}})["pending"].get<std::uint64_t>();
+    (void)oversight.look();
+    expect(books.approvals->find(much)->state == meng::agent::Approval::State::refused && books.approvals->find(much)->by.contains("in parts")) << books.approvals->find(much)->by;
+    // A yes that was not used yet ends when the agents are stopped, and is none when they go on.
+    const auto third = asks({{"op", "note.burn"}, {"note", "third"}})["pending"].get<int>();
+    expect(books.approvals->answer(static_cast<std::uint64_t>(third), true, "once", "person").has_value());
+    oversight.stop(true, "person");
+    expect(asks({{"op", "note.burn"}, {"note", "third"}}, third)["exit"] != 0);
+    oversight.stop(false, "person");
+    expect(asks({{"op", "note.burn"}, {"note", "third"}}, third)["exit"] != 0 && subject_of_notes.burnt.size() == 1);
     expect(table.ask({{"op", "desktop.request"}, {"says", {{"op", "describe"}}}})["exit"] != 0) << "nothing draws an interface here";
 }};
 
@@ -387,6 +398,8 @@ UTest Agent__ThePersonIsAskedAndStopsThem{"Agent.ThePersonIsAskedAndStopsThem", 
     expect(std::ranges::any_of(oversight.books().facts->read({}), [](const auto& fact) { return fact.operation == "desktop.pointed" && fact.text == "to move it" && fact.actor.name == "eve"; }));
     // Its own question ends when the time it gave is over.
     expect(table.ask({{"op", "desktop.ask"}, {"text", "Which?"}, {"choices", {"one"}}})["exit"] != 0) << "one answer is none";
+    expect(table.ask({{"op", "desktop.ask"}, {"text", "Which?"}, {"choices", {"one", "two"}}, {"why", std::string(400, '\n')}})["exit"] != 0) << "nor is what nobody can read a reason";
+    expect(table.ask({{"op", "desktop.ask"}, {"text", "Which?"}, {"choices", {"one", std::string(2000, 'x')}}})["exit"] != 0);
     std::vector<Json> records;
     table.session->request(Json{{"op", "desktop.ask"}, {"text", "Which?"}, {"choices", {"one", "two"}}, {"most", 1}}.dump(), [&](std::string_view line) { records.push_back(Json::parse(line)); });
     expect(records.empty() && question() == 1);
@@ -451,7 +464,7 @@ UTest Agent__WhatOneMayIsSaidByWhoeverLooksAfterTheDesktop{"Agent.WhatOneMayIsSa
 
 // What can be started here is one program, which shows itself as any other does; and an application that is installed.
 struct Known final : odesk::agent::Programs {
-    std::vector<std::string>                                started;     // who came in where, the last words
+    std::vector<std::string>                                started;     // the places they came in at
     std::vector<std::jthread>                               run;
     std::string                                             version, before;
     int                                                     ends { -1 };  // it ends with this before it shows anything
@@ -461,9 +474,9 @@ struct Known final : odesk::agent::Programs {
         if (!version.empty()) out.push_back({.name = "tally", .title = "Tally", .summary = "Counts", .installed = true, .version = version, .before = before, .publisher = "k"});
         return out;
     }
-    std::expected<Ended, std::string> start(std::string_view name, std::vector<std::string> arguments, const std::filesystem::path& place) override {
+    std::expected<Ended, std::string> start(std::string_view name, const std::filesystem::path& place) override {
         if (name != "notes") return std::unexpected(std::format("no program `{}` is here", name));
-        started.push_back(std::format("{} {}", place.filename().string(), arguments.empty() ? "" : arguments.back()));
+        started.push_back(place.filename().string());
         if (ends >= 0) return [code = ends] { return std::optional(code); };
         run.emplace_back([place](std::stop_token stop) {
             auto end = openhal::link::meet(place.generic_string());
@@ -473,8 +486,8 @@ struct Known final : odesk::agent::Programs {
     }
     std::string                                             bytes = "first";  // of whatever file
     std::expected<odesk::agent::Offered, std::string> offers(const std::filesystem::path& file) override { return odesk::agent::Offered{.name = "tally", .version = file.stem().string(), .publisher = "3ee2a8a7283cb2fd", .digest = bytes}; }
-    std::expected<odesk::agent::Startable, std::string> install(const std::filesystem::path& file, const std::optional<std::string>&) override {
-        before = std::exchange(version, file.stem().string());
+    std::expected<odesk::agent::Startable, std::string> install(const std::filesystem::path& file, const std::optional<std::string>&, std::string_view) override {
+        if (version != file.stem().string()) before = std::exchange(version, file.stem().string());
         return all().back();
     }
     std::expected<odesk::agent::Startable, std::string> previous(std::string_view) override {
@@ -497,12 +510,12 @@ UTest Agent__AProgramIsStartedAndComesIn{"Agent.AProgramIsStartedAndComesIn", ta
     table.session = std::make_unique<meng::agent::SubjectSession>(std::vector<meng::agent::Subject*>{&subject}, meng::agent::SessionOptions{.access = oversight.admits(ada), .actor = ada, .facts = books.facts, .changes = books.changes, .approvals = books.approvals});
     expect(table.ask({{"op", "desktop.programs"}, {"words", "type"}})["programs"][0]["name"] == "notes");
     // It comes in as who it is, on behalf of who asked; the answer has its number, and the way back.
-    const auto started = table.ask({{"op", "desktop.start"}, {"name", "notes"}, {"arguments", {"letter.txt"}}});
+    const auto started = table.ask({{"op", "desktop.start"}, {"name", "notes"}});
     expect(fatal(started["exit"] == 0)) << started.dump();
     const auto facts = table.desktop->facts();
     const auto found = std::ranges::find(facts.programs, started["program"].get<std::uint64_t>(), &odesk::Facts::Program::run);
     expect(fatal(found != facts.programs.end()));
-    expect(found->name == "notes" && found->actor == "agent:ada" && known->started.back().ends_with(" letter.txt")) << found->actor;
+    expect(found->name == "notes" && found->actor == "agent:ada" && known->started.size() == 1) << found->actor;
     expect(facts.places.empty()) << "nobody else comes in at its place";
     expect(started["undo"]["op"] == "desktop.dismiss" && started["undo"]["program"] == started["program"]);
     // It ends by itself and not as one that is done: the person is told; one that was let go is not spoken of.
@@ -529,6 +542,12 @@ UTest Agent__AProgramIsStartedAndComesIn{"Agent.AProgramIsStartedAndComesIn", ta
     expect(books.approvals->answer(2, true, "once", "person").has_value());
     const auto installed = table.ask({{"op", "desktop.install"}, {"file", "0.1.0.bundle"}, {"approval", 2}});
     expect(installed["exit"] == 0 && installed["installed"]["version"] == "0.1.0" && installed["undo"]["op"] == "desktop.uninstall") << installed.dump();
+    // In the place of the same version there is no way back, and none is offered.
+    expect(table.ask({{"op", "desktop.install"}, {"file", "0.1.0.bundle"}})["pending"] == 3);
+    (void)oversight.look();
+    expect(books.approvals->answer(3, true, "once", "person").has_value());
+    const auto again = table.ask({{"op", "desktop.install"}, {"file", "0.1.0.bundle"}, {"approval", 3}});
+    expect(again["exit"] == 0 && again["undo"].is_null()) << again.dump();
     expect(odesk::agent::words_of("desktop.install", R"({"op":"desktop.install","file":"notes.bundle"})", facts, "en") == "Install the application notes.bundle");
 }};
 
@@ -586,6 +605,10 @@ UTest Agent__AQuestionIsSaidSoThatOneCanDecide{"Agent.AQuestionIsSaidSoThatOneCa
     expect(close.what == "Close the window “A letter”" && close.why == "Once done it cannot be taken back.\nada says why: it is finished") << close.what << close.why;
     expect(asked("desktop.dismiss", openas::Effect::irreversible, R"({"op":"desktop.dismiss","program":1})", "zh_CN.UTF-8").what == "让程序 「notes」 离开，连同它的窗口");
     expect(asked("other.thing", openas::Effect::external, R"({"op":"other.thing","of":"it"})", "fr").what.contains("\"of\":\"it\"")) << "what it has no words for is said as it was asked";
+    // What is asked for is there to its end, on one line and in the order it is written.
+    const auto hand = asked("desktop.input", openas::Effect::external, std::format(R"({{"op":"desktop.input","window":3,"does":["{}\nenter\u202e"]}})", std::string(400, 'a')), "en");
+    expect(hand.what.contains("enter\"]") && !hand.what.contains('\n') && !hand.what.contains("\u202e") && odesk::agent::read_whole(hand)) << hand.what;
+    expect(!odesk::agent::read_whole(asked("desktop.input", openas::Effect::external, std::format(R"({{"op":"desktop.input","window":3,"does":["{}"]}})", std::string(4000, 'a')), "en")));
     // An application is asked about by what it is and who signed it, not by what somebody called the file.
     const odesk::agent::Offered notes{.name = "notes", .version = "0.2.0", .publisher = "3ee2a8a7283cb2fd728943", .digest = {}};
     const auto install = odesk::agent::question_of(asked("desktop.install", openas::Effect::reversible, R"({"op":"desktop.install","file":"holiday.bundle"})", "en"), notes, "en");

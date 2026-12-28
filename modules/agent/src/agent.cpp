@@ -366,6 +366,7 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
         const auto rule = request["rule"].text();
         const auto known = rule ? openwx::rule_named(*rule) : std::nullopt;
         if (rule && !known) return wrong("a rule is `tile` or `stack`");
+        if (name && name->size() > 100) return wrong("a name is at most 100 bytes");
         if (name) desktop_.rename(was->id, std::string(*name));
         if (known) desktop_.rule(was->id, *known);
         return done(std::format("workspace/{}", was->id), "", "", std::format(R"({{"op":"desktop.workspace","workspace":{},"name":{},"rule":"{}"}})", was->id, json_text(was->name), was->rule));
@@ -423,11 +424,14 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
         std::vector<std::string> choices;
         for (const auto& each : request["choices"].items())
             if (const auto said = each.text(); said && !said->empty()) choices.push_back(*said);
-        if (text.empty() || text.size() > 2000) return wrong("`text` is the question, at most 2000 bytes");
+        const std::string why(request["why"].text().value_or(""));
+        if (text.empty() || text.size() > 1000 || std::ranges::count(text, '\n') > 12) return wrong("`text` is the question, at most 1000 bytes in twelve lines");
+        if (why.size() > 500 || std::ranges::count(why, '\n') > 6) return wrong("`why` is at most 500 bytes in six lines");
         if (choices.size() < 2 || choices.size() > 5 || choices.size() != request["choices"].size()) return wrong("`choices` are two to five answers");
+        if (std::ranges::any_of(choices, [](const std::string& each) { return each.size() > 100 || each.contains('\n'); })) return wrong("an answer is one line of at most 100 bytes");
         if (!oversight_) return answer.fail(openas::error_code::not_found, "nobody is there to be asked");
         const auto most = std::clamp(request["most"].number().value_or(600), 1.0, 3600.0);
-        return oversight_->ask({.actor = request.actor, .text = text, .why = request["why"].text().value_or(""), .choices = std::move(choices),
+        return oversight_->ask({.actor = request.actor, .text = text, .why = why, .choices = std::move(choices),
                                 .until = std::chrono::steady_clock::now() + std::chrono::milliseconds{std::llround(most * 1e3)}, .answer = answer.later()});
     }
     if (operation == "desktop.level") {
@@ -676,12 +680,7 @@ void DesktopSubject::starts(const Facts& facts, const Request& request, Answer& 
     static std::atomic<std::uint64_t> places{0};
     Programs* const programs = oversight_ ? oversight_->programs() : nullptr;
     if (!programs) return answer.fail(openas::error_code::not_found, "no program is started by this desktop");
-    const std::string        name(request["name"].text().value_or(""));
-    std::vector<std::string> arguments;
-    for (const auto& word : request["arguments"].items()) {
-        if (!word.text()) return answer.fail(openas::error_code::invalid_argument, "`arguments` is a list of texts");
-        arguments.emplace_back(*word.text());
-    }
+    const std::string name(request["name"].text().value_or(""));
     // It comes in at a place of its own, which says who it is and on whose behalf it runs, and lets nobody else in.
     const bool person = request.actor.kind == openas::Kind::person;
     const auto all = programs->all();
@@ -691,7 +690,7 @@ void DesktopSubject::starts(const Facts& facts, const Request& request, Answer& 
     std::ranges::transform(facts.programs, std::back_inserter(one.were), &Facts::Program::run);
     const std::string position(person ? std::string_view{} : name_of(oversight_->position_of(request.actor)));
     if (const auto listens = desktop_.listen(one.place, {.name = name, .actor = one.actor, .confined = {}, .position = position}); !listens) return one.answer.fail(openas::error_code::failed, listens.error());
-    auto started = programs->start(name, std::move(arguments), one.place);
+    auto started = programs->start(name, one.place);
     if (!started) {
         (void)desktop_.listens_no_more(one.place);
         return one.answer.fail(openas::error_code::failed, started.error(), openas::exit_code::failed, R"([{"why":"what can be started","request":{"op":"desktop.programs"}}])");
@@ -711,14 +710,21 @@ void DesktopSubject::installs(std::string_view operation, const Request& request
         return answer.result();
     }
     const auto file = path_of(request["file"].text().value_or(""));
-    if (const auto approval = request["approval"].integer(); operation == "desktop.install" && approval && !oversight_->is_as_asked(static_cast<std::uint64_t>(*approval), file))
-        return answer.fail(openas::error_code::stale, "the file is another than the one the person was asked about: ask again");
-    const auto placed = operation == "desktop.previous" ? programs->previous(name) : programs->install(file, request["publisher"].text().transform([](const auto& key) { return std::string(key); }));
+    std::string digest;
+    if (const auto approval = request["approval"].integer(); operation == "desktop.install" && approval) {
+        const auto asked = oversight_->as_asked(static_cast<std::uint64_t>(*approval), file);
+        if (!asked) return answer.fail(openas::error_code::stale, "the file is another than the one the person was asked about: ask again");
+        digest = *asked;
+    }
+    const auto were = programs->all();
+    const auto placed = operation == "desktop.previous" ? programs->previous(name) : programs->install(file, request["publisher"].text().transform([](const auto& key) { return std::string(key); }), digest);
     if (!placed) return answer.fail(openas::error_code::failed, placed.error());
-    const auto undo = placed->before.empty() ? std::format(R"({{"op":"desktop.uninstall","name":{}}})", json_text(placed->name)) : std::format(R"({{"op":"desktop.previous","name":{}}})", json_text(placed->name));
+    // One put in the place of the same version is not kept beside it: there is no way back to that one.
+    const bool same = operation == "desktop.install" && std::ranges::any_of(were, [&](const Startable& each) { return each.installed && each.name == placed->name && each.version == placed->version; });
+    const auto undo = same ? std::string{} : placed->before.empty() ? std::format(R"({{"op":"desktop.uninstall","name":{}}})", json_text(placed->name)) : std::format(R"({{"op":"desktop.previous","name":{}}})", json_text(placed->name));
     answer.changed("application/" + placed->name, "version", "set", json_text(placed->version));
-    answer.undo(undo);
-    answer.data(std::format(R"({{"installed":{},"undo":{}}})", json(*placed), undo));
+    if (!same) answer.undo(undo);
+    answer.data(std::format(R"({{"installed":{},"undo":{}}})", json(*placed), same ? "null" : undo));
     answer.result();
 }
 

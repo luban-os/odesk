@@ -273,14 +273,16 @@ UTest Shell__WhatAnAgentAsksThePersonToLookAt{"Shell.WhatAnAgentAsksThePersonToL
     // The person closes the window in front by their own hand: the desktop is told that they said so.
     const auto* const closes = omui::palette::command_set("desktop").find("close");
     expect(fatal(closes != nullptr));
-    expect(omui::palette::command_set("desktop").run(*closes, Value{}, {}, {}).ok);
+    const omui::Actor person{"person", {}, {}}, ada{"agent", "ada", {}};
+    expect(!omui::palette::command_set("desktop").run(*closes, Value{}, "yes", ada).ok) << "nobody does it in their stead";
+    expect(omui::palette::command_set("desktop").run(*closes, Value{}, {}, person).ok);
     expect(table.desk.asked.back().contains(R"("op":"desktop.close")") && table.desk.asked.back().contains(R"("answer":"yes")")) << table.desk.asked.back();
     // Something said to whoever works here is a remark at the window in front.
     auto&       set = omui::palette::command_set("desktop");
     const auto* remark = set.find("remark");
     expect(fatal(remark != nullptr));
     expect(remark->title.contains("A letter")) << remark->title;
-    expect(set.run(*remark, Value{}.set("text", std::string("The second is right")), {}, {}).ok);
+    expect(set.run(*remark, Value{}.set("text", std::string("The second is right")), {}, person).ok);
     expect(table.desk.times(R"("op":"annotate","subject":"desktop","at":"window/1","text":"The second is right")") == 1) << table.desk.asked.back();
 }};
 

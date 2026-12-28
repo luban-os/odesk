@@ -7,7 +7,7 @@ import meng.agent.control;
 
 // The catalog's prose, after its mark (mlibs.apart): what an agent asks for, not read as the program starts.
 namespace odesk::desktop_catalog::carried {
-inline constexpr char words_block[] = "\0" "omui.apart\0" "data\0" "3633\0" "" R"words(a `version` an answer gavea `version` an answer gaveseconds, at most 60 (30 when not said)those after this numberat most so many, up to 200 (50 when not said)of a moment that is kepta word or severalonly this window's place[x, y, width, height] of the screen, logical pixelsthe window whose program is asked; none: what draws the desktop's interfacethe request, without `re`, `actor` and `answer`: {"op":"describe"}the person's yes to this same request, by its numberits number, as `desktop.state` gives itits number, as `desktop.state` gives itits number, as `desktop.state` gives it1 to 9; 0: free upon the planeits number, as `desktop.state` gives it[x, y, width, height] of the screen, logical pixelsits number, as `desktop.state` gives itmaximized, fullscreen, put_away or placed1 to 9[x, y, zoom]: the plane's point in the top left corner, and how large it is drawnits numberwhat it is called`tile`: side by side; `stack`: one upon another, each where it is putwhether it is darkits number (`run` of a window)what it is needed for, in a few words the person can readwhat to look at it for, in a few words the person can readthe window it is about[x, y, width, height], logical pixels: of the window where one is given, else of the screenshown until somebody has lookedof `look_at` in desktop.statethe question, whole: they may see nothing elsetwo to five short answers, the one you advise lastwhat depends on itseconds, at most 3600 (600 when not said)its namenone: the level every agent of this desktop hasas openas writes one, `<agent>=<effect>@<operations>#<places>`: `agent:dev=external@desktop.close#desktop/window/3`how long, in seconds (none: until it is taken back)the grant's, as desktop.grants lists itthose whose name, title or description has these wordsof one of desktop.programswords it is started with, a list of textsthe filesigned by this key alone (64 hexadecimal digits); one installed from another publisher is replaced only by naming theirsthe application'sthe application'seach one of {"point": [x, y]}, {"press": "left", "times": 1}, {"key": "Ctrl+S"}, {"text": "…"}; places in logical pixels of the window where `window` is given, else of the screenthe window the places are in; it is typed to firstdesktop.state lists the programs, the workspaces and the windows, each with its place; the one with `focused` is typed to.desktop.find its window, ask the program what it is by desktop.request with `describe`, read what is there with `snapshot`, then act by the operations it named.Everything of the interface is a plugin's file. Ask the interface (desktop.request without `window`) for plugin.sources, then `props` of a view's file for its text and the request that writes it; plugin.edit with `find` and `put` changes a stretch, several stretches or files are one edit (`files`), and what would not be shown is refused with nothing changed. A new plugin comes whole in one edit: `files` with its manifest `<name>/<name>.app.xdef.ts` and each view it names; the manifests here show the places (`places.desk`). Look at it with desktop.picture; `undo` of the answer takes it back. The bar, what finds and the notices are the person's way about: they are asked first.desktop.find a window by words of its title or program, then desktop.focus it.desktop.find the window, then desktop.look_at it with a reason: it is outlined, and the person goes there by themselves. What they answer they may leave as a remark at the window: `remarks` of desktop.state is another then, and `annotations` lists them.desktop.move each into the same workspace, whose rule `tile` puts them side by side, then desktop.show it.)words";
+inline constexpr char words_block[] = "\0" "omui.apart\0" "data\0" "3658\0" "" R"words(a `version` an answer gavea `version` an answer gaveseconds, at most 60 (30 when not said)those after this numberat most so many, up to 200 (50 when not said)of a moment that is kepta word or severalonly this window's place[x, y, width, height] of the screen, logical pixelsthe window whose program is asked; none: what draws the desktop's interfacethe request, without `re`, `actor` and `answer`: {"op":"describe"}the person's yes to this same request, by its numberits number, as `desktop.state` gives itits number, as `desktop.state` gives itits number, as `desktop.state` gives it1 to 9; 0: free upon the planeits number, as `desktop.state` gives it[x, y, width, height] of the screen, logical pixelsits number, as `desktop.state` gives itmaximized, fullscreen, put_away or placed1 to 9[x, y, zoom]: the plane's point in the top left corner, and how large it is drawnits numberwhat it is called`tile`: side by side; `stack`: one upon another, each where it is putwhether it is darkits number (`run` of a window)what it is needed for, in a few words the person can readwhat to look at it for, in a few words the person can readthe window it is about[x, y, width, height], logical pixels: of the window where one is given, else of the screenshown until somebody has lookedof `look_at` in desktop.statethe question, whole: they may see nothing else; at most 1000 bytes in twelve linestwo to five answers of one line, at most 100 bytes each, the one you advise lastwhat depends on itseconds, at most 3600 (600 when not said)its namenone: the level every agent of this desktop hasas openas writes one, `<agent>=<effect>@<operations>#<places>`: `agent:dev=external@desktop.close#desktop/window/3`how long, in seconds (none: until it is taken back)the grant's, as desktop.grants lists itthose whose name, title or description has these wordsof one of desktop.programsthe filesigned by this key alone (64 hexadecimal digits); one installed from another publisher is replaced only by naming theirsthe application'sthe application'seach one of {"point": [x, y]}, {"press": "left", "times": 1}, {"key": "Ctrl+S"}, {"text": "…"}; places in logical pixels of the window where `window` is given, else of the screenthe window the places are in; it is typed to firstdesktop.state lists the programs, the workspaces and the windows, each with its place; the one with `focused` is typed to.desktop.find its window, ask the program what it is by desktop.request with `describe`, read what is there with `snapshot`, then act by the operations it named.Everything of the interface is a plugin's file. Ask the interface (desktop.request without `window`) for plugin.sources, then `props` of a view's file for its text and the request that writes it; plugin.edit with `find` and `put` changes a stretch, several stretches or files are one edit (`files`), and what would not be shown is refused with nothing changed. A new plugin comes whole in one edit: `files` with its manifest `<name>/<name>.app.xdef.ts` and each view it names; the manifests here show the places (`places.desk`). Look at it with desktop.picture; `undo` of the answer takes it back. The bar, what finds and the notices are the person's way about: they are asked first.desktop.find a window by words of its title or program, then desktop.focus it.desktop.find the window, then desktop.look_at it with a reason: it is outlined, and the person goes there by themselves. What they answer they may leave as a remark at the window: `remarks` of desktop.state is another then, and `annotations` lists them.desktop.move each into the same workspace, whose rule `tile` puts them side by side, then desktop.show it.)words";
 inline constexpr const char* words = words_block + 22;
 }  // namespace odesk::desktop_catalog::carried
 
@@ -87,42 +87,41 @@ inline constexpr std::array<meng::agent::control::Parameter, 1> parameters_deskt
     {"number", "integer", std::string_view{carried::words + 1274, 29}, false},
 }};
 inline constexpr std::array<meng::agent::control::Parameter, 4> parameters_desktop_ask{{
-    {"text", "string", std::string_view{carried::words + 1303, 46}, false},
-    {"choices", "json", std::string_view{carried::words + 1349, 50}, false},
-    {"why", "string", std::string_view{carried::words + 1399, 18}, true},
-    {"most", "number", std::string_view{carried::words + 1417, 41}, true},
+    {"text", "string", std::string_view{carried::words + 1303, 82}, false},
+    {"choices", "json", std::string_view{carried::words + 1385, 80}, false},
+    {"why", "string", std::string_view{carried::words + 1465, 18}, true},
+    {"most", "number", std::string_view{carried::words + 1483, 41}, true},
 }};
 inline constexpr std::array<meng::agent::control::Parameter, 2> parameters_desktop_level{{
-    {"agent", "string", std::string_view{carried::words + 1458, 8}, false},
-    {"level", "string", std::string_view{carried::words + 1466, 47}, true, "observe propose edit open"},
+    {"agent", "string", std::string_view{carried::words + 1524, 8}, false},
+    {"level", "string", std::string_view{carried::words + 1532, 47}, true, "observe propose edit open"},
 }};
 inline constexpr std::array<meng::agent::control::Parameter, 2> parameters_desktop_grant{{
-    {"grant", "string", std::string_view{carried::words + 1513, 115}, false},
-    {"for", "number", std::string_view{carried::words + 1628, 51}, true},
+    {"grant", "string", std::string_view{carried::words + 1579, 115}, false},
+    {"for", "number", std::string_view{carried::words + 1694, 51}, true},
 }};
 inline constexpr std::array<meng::agent::control::Parameter, 1> parameters_desktop_take_back{{
-    {"number", "integer", std::string_view{carried::words + 1679, 39}, false},
+    {"number", "integer", std::string_view{carried::words + 1745, 39}, false},
 }};
 inline constexpr std::array<meng::agent::control::Parameter, 1> parameters_desktop_programs{{
-    {"words", "string", std::string_view{carried::words + 1718, 54}, true},
+    {"words", "string", std::string_view{carried::words + 1784, 54}, true},
 }};
-inline constexpr std::array<meng::agent::control::Parameter, 2> parameters_desktop_start{{
-    {"name", "string", std::string_view{carried::words + 1772, 26}, false},
-    {"arguments", "json", std::string_view{carried::words + 1798, 41}, true},
+inline constexpr std::array<meng::agent::control::Parameter, 1> parameters_desktop_start{{
+    {"name", "string", std::string_view{carried::words + 1838, 26}, false},
 }};
 inline constexpr std::array<meng::agent::control::Parameter, 2> parameters_desktop_install{{
-    {"file", "path", std::string_view{carried::words + 1839, 8}, false},
-    {"publisher", "string", std::string_view{carried::words + 1847, 120}, true},
+    {"file", "path", std::string_view{carried::words + 1864, 8}, false},
+    {"publisher", "string", std::string_view{carried::words + 1872, 120}, true},
 }};
 inline constexpr std::array<meng::agent::control::Parameter, 1> parameters_desktop_previous{{
-    {"name", "string", std::string_view{carried::words + 1967, 17}, false},
+    {"name", "string", std::string_view{carried::words + 1992, 17}, false},
 }};
 inline constexpr std::array<meng::agent::control::Parameter, 1> parameters_desktop_uninstall{{
-    {"name", "string", std::string_view{carried::words + 1984, 17}, false},
+    {"name", "string", std::string_view{carried::words + 2009, 17}, false},
 }};
 inline constexpr std::array<meng::agent::control::Parameter, 2> parameters_desktop_input{{
-    {"does", "json", std::string_view{carried::words + 2001, 180}, false},
-    {"window", "integer", std::string_view{carried::words + 2181, 50}, true},
+    {"does", "json", std::string_view{carried::words + 2026, 180}, false},
+    {"window", "integer", std::string_view{carried::words + 2206, 50}, true},
 }};
 inline constexpr std::array<std::string_view, 2> examples_desktop_state{{
     "{\"op\":\"desktop.state\"}",
@@ -264,7 +263,7 @@ inline constexpr std::array<meng::agent::control::CatalogEntry, 33> catalog{{
     {{"desktop.go_on", openas::Effect::reversible, false}, "The agents that were stopped go on; the person's alone to say", {}, "json", meng::agent::control::Cost::instant, "`desktop.stop`", false, false, false, examples_desktop_go_on},
     {{"desktop.programs", openas::Effect::read, false}, "What can be started here: each program's name, by which desktop.start starts it, its `title`, what it is, and of an application installed for this person its version and the one before it", parameters_desktop_programs, "json", meng::agent::control::Cost::instant, "", false, false, false, examples_desktop_programs, "applications apps launch"},
     {{"desktop.start", openas::Effect::reversible, false}, "Starts a program upon the desktop, on behalf of who asks; answers once it has come in, with its number (`program`)", parameters_desktop_start, "json", meng::agent::control::Cost::bounded, "desktop.dismiss of its number (the answer's `undo`)", false, false, false, examples_desktop_start, "open run launch"},
-    {{"desktop.install", openas::Effect::reversible, false}, "Installs an application's file (`omui app pack` writes one) for this person: its signature and every file checked, the version before kept. The person is asked first", parameters_desktop_install, "json", meng::agent::control::Cost::bounded, "desktop.previous, or desktop.uninstall where none was before (the answer's `undo`)", false, false, false, examples_desktop_install},
+    {{"desktop.install", openas::Effect::reversible, false}, "Installs an application's file (`omui app pack` writes one) for this person: its signature and every file checked, the version before kept. The person is asked first", parameters_desktop_install, "json", meng::agent::control::Cost::bounded, "desktop.previous, or desktop.uninstall where none was before (the answer's `undo`); none where it takes the place of the same version", false, false, false, examples_desktop_install},
     {{"desktop.previous", openas::Effect::reversible, false}, "The version before of an installed application in its place again; one that runs goes on as it is until it is started anew. The person is asked first", parameters_desktop_previous, "json", meng::agent::control::Cost::instant, "the same again (the answer's `undo`)", false, false, false, examples_desktop_previous, "rollback downgrade back"},
     {{"desktop.uninstall", openas::Effect::irreversible, false}, "Takes an installed application away, with the version before it; what it kept of this person's stays", parameters_desktop_uninstall, "json", meng::agent::control::Cost::instant, "none: it is installed again from its file", false, false, false, examples_desktop_uninstall},
     {{"desktop.input", openas::Effect::external, false}, "As a person's hand does: a list of moves, presses, keys, upon the screen. For a program that has no operations of its own; what it does is not known here, and is not undone", parameters_desktop_input, "json", meng::agent::control::Cost::bounded, "none: what a program makes of it is the program's", false, false, false, examples_desktop_input},
@@ -295,12 +294,12 @@ inline constexpr std::array<std::string_view, 3> steps_side_by_side{{
     "{\"op\":\"desktop.show\",\"workspace\":3}",
 }};
 inline constexpr std::array<meng::agent::control::Task, 6> guide_tasks{{
-    {"look-around", "What is on the desktop, and in front", steps_look_around, std::string_view{carried::words + 2231, 122}},
-    {"use-a-program", "Do something in a program never seen before, without looking at it", steps_use_a_program, std::string_view{carried::words + 2353, 160}},
-    {"change-the-desktop", "Change how the desktop itself looks, as the person wants it, while it runs", steps_change_the_desktop, std::string_view{carried::words + 2513, 683}},
-    {"bring-forward", "Show somebody a window: its workspace comes up and it is typed to", steps_bring_forward, std::string_view{carried::words + 3196, 78}},
-    {"show-the-person", "Show the person which window something is about, without taking them there", steps_show_the_person, std::string_view{carried::words + 3274, 253}},
-    {"side-by-side", "Two windows beside each other in a workspace of their own", steps_side_by_side, std::string_view{carried::words + 3527, 106}},
+    {"look-around", "What is on the desktop, and in front", steps_look_around, std::string_view{carried::words + 2256, 122}},
+    {"use-a-program", "Do something in a program never seen before, without looking at it", steps_use_a_program, std::string_view{carried::words + 2378, 160}},
+    {"change-the-desktop", "Change how the desktop itself looks, as the person wants it, while it runs", steps_change_the_desktop, std::string_view{carried::words + 2538, 683}},
+    {"bring-forward", "Show somebody a window: its workspace comes up and it is typed to", steps_bring_forward, std::string_view{carried::words + 3221, 78}},
+    {"show-the-person", "Show the person which window something is about, without taking them there", steps_show_the_person, std::string_view{carried::words + 3299, 253}},
+    {"side-by-side", "Two windows beside each other in a workspace of their own", steps_side_by_side, std::string_view{carried::words + 3552, 106}},
 }};
 inline constexpr meng::agent::control::Guide guide{"A desktop: programs show their windows upon one plane, in workspaces that arrange them or free beside these. `desktop.state` tells everything there is, without a picture; its `version` is another whenever anything is, and `since` answers only what changed. A window is known by its number, a workspace by its own. What a window shows is asked of its program; `desktop.picture` is for what only looking tells.", guide_tasks};
 }  // namespace odesk::desktop_catalog
@@ -308,7 +307,7 @@ inline constexpr meng::agent::control::Guide guide{"A desktop: programs show the
 // The listing (desktop.ops.json), as written beside this file, after its mark (mlibs.apart: data a page
 // carries apart until it is first read — a reader asks for it through mlibs::apart::present).
 namespace odesk::desktop_catalog::carried {
-inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "26657\0" "" R"listing({
+inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "26699\0" "" R"listing({
   "kind": "omui.ops",
   "version": 2,
   "product": "desktop",
@@ -377,7 +376,7 @@ inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "26657\0" "" R"li
      "inputSchema": {"type": "object", "properties": {"number": {"type": "integer", "description": "of `look_at` in desktop.state"}}, "required": ["number"]}},
     {"name": "desktop.ask", "description": "A question to the person, shown by the desktop itself with its choices; answers when they have chosen, with `choice` (from 0) and its `text`, or with `unanswered` after `most` seconds. For what only the person can decide; meanwhile ask over another connection, or go on", "effect": "read", "person": false, "delegated": false, "cost": "bounded", "undo": "", "undoable": false, "cancellable": false, "result": "json",
      "examples": [{"op":"desktop.ask","text":"Which letter goes to the printer?","choices":["The first","The second"],"why":"both have the same name"}],
-     "inputSchema": {"type": "object", "properties": {"text": {"type": "string", "description": "the question, whole: they may see nothing else"}, "choices": {"description": "two to five short answers, the one you advise last"}, "why": {"type": "string", "description": "what depends on it"}, "most": {"type": "number", "description": "seconds, at most 3600 (600 when not said)"}}, "required": ["text", "choices"]}},
+     "inputSchema": {"type": "object", "properties": {"text": {"type": "string", "description": "the question, whole: they may see nothing else; at most 1000 bytes in twelve lines"}, "choices": {"description": "two to five answers of one line, at most 100 bytes each, the one you advise last"}, "why": {"type": "string", "description": "what depends on it"}, "most": {"type": "number", "description": "seconds, at most 3600 (600 when not said)"}}, "required": ["text", "choices"]}},
     {"name": "desktop.level", "description": "How far an agent goes unasked here: `observe` reads; `propose` and `edit` do what can be taken back; `open` does everything. The owner's and the admin's to say, never of oneself", "effect": "reversible", "person": false, "delegated": false, "cost": "instant", "undo": "the answer's `undo`: desktop.level as it was", "undoable": false, "cancellable": false, "result": "json",
      "examples": [{"op":"desktop.level","agent":"dev","level":"observe"}],
      "inputSchema": {"type": "object", "properties": {"agent": {"type": "string", "description": "its name"}, "level": {"type": "string", "enum": ["observe", "propose", "edit", "open"], "description": "none: the level every agent of this desktop has"}}, "required": ["agent"]}},
@@ -403,8 +402,8 @@ inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "26657\0" "" R"li
     {"name": "desktop.start", "description": "Starts a program upon the desktop, on behalf of who asks; answers once it has come in, with its number (`program`)", "effect": "reversible", "person": false, "delegated": false, "cost": "bounded", "undo": "desktop.dismiss of its number (the answer's `undo`)", "undoable": false, "cancellable": false, "result": "json",
      "examples": [{"op":"desktop.start","name":"notes"}],
      "keywords": ["open", "run", "launch"],
-     "inputSchema": {"type": "object", "properties": {"name": {"type": "string", "description": "of one of desktop.programs"}, "arguments": {"description": "words it is started with, a list of texts"}}, "required": ["name"]}},
-    {"name": "desktop.install", "description": "Installs an application's file (`omui app pack` writes one) for this person: its signature and every file checked, the version before kept. The person is asked first", "effect": "reversible", "person": false, "delegated": false, "cost": "bounded", "undo": "desktop.previous, or desktop.uninstall where none was before (the answer's `undo`)", "undoable": false, "cancellable": false, "result": "json",
+     "inputSchema": {"type": "object", "properties": {"name": {"type": "string", "description": "of one of desktop.programs"}}, "required": ["name"]}},
+    {"name": "desktop.install", "description": "Installs an application's file (`omui app pack` writes one) for this person: its signature and every file checked, the version before kept. The person is asked first", "effect": "reversible", "person": false, "delegated": false, "cost": "bounded", "undo": "desktop.previous, or desktop.uninstall where none was before (the answer's `undo`); none where it takes the place of the same version", "undoable": false, "cancellable": false, "result": "json",
      "examples": [{"op":"desktop.install","file":"notes-0.1.0.bundle"}],
      "inputSchema": {"type": "object", "properties": {"file": {"type": "string", "description": "a file or directory path: the file"}, "publisher": {"type": "string", "description": "signed by this key alone (64 hexadecimal digits); one installed from another publisher is replaced only by naming theirs"}}, "required": ["file"]}},
     {"name": "desktop.previous", "description": "The version before of an installed application in its place again; one that runs goes on as it is until it is started anew. The person is asked first", "effect": "reversible", "person": false, "delegated": false, "cost": "instant", "undo": "the same again (the answer's `undo`)", "undoable": false, "cancellable": false, "result": "json",
@@ -450,5 +449,5 @@ inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "26657\0" "" R"li
 }  // namespace odesk::desktop_catalog::carried
 
 export namespace odesk::desktop_catalog {
-inline constexpr std::string_view listing{carried::listing + 23, 26657};
+inline constexpr std::string_view listing{carried::listing + 23, 26699};
 }  // namespace odesk::desktop_catalog

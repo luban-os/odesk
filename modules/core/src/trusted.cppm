@@ -92,13 +92,15 @@ struct Measure {
 };
 
 // Said whole, in as many lines as it takes: a person who answers has read all of it. A word wider than a line is cut
-// between its letters.
+// between its letters. Whoever asks sees to it that it is no longer than one reads; what is all the same is cut at `kMostLines`,
+// and never made.
+constexpr std::size_t kMostLines = 48;
 std::vector<Written> lines(std::string_view text, std::int32_t across, std::int32_t high, std::uint32_t colour, const Writes& writes) {
     std::vector<std::string> said;
     std::string              line;
     const auto fits = [&](const std::string& of) { return writes(of, high, colour).width <= across; };
     const auto ends = [&] { said.push_back(std::exchange(line, {})); };
-    for (std::size_t at = 0; at < text.size();) {
+    for (std::size_t at = 0; at < text.size() && said.size() < kMostLines;) {
         if (text[at] == '\n') { ends(), ++at; continue; }
         // What is not parted: letters and digits of one word, or a single sign of any other writing.
         auto end = at + 1;
@@ -110,7 +112,7 @@ std::vector<Written> lines(std::string_view text, std::int32_t across, std::int3
         if (fits(line + piece)) { line += piece; continue; }
         if (!line.empty()) ends();
         if (piece == " ") continue;
-        while (!fits(piece)) {
+        while (!fits(piece) && said.size() < kMostLines) {
             auto cut = piece.size() - 1;
             while (cut > 1 && !fits(piece.substr(0, cut))) --cut;
             said.push_back(piece.substr(0, cut)), piece.erase(0, cut);

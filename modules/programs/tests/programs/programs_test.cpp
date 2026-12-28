@@ -53,31 +53,32 @@ static UTest cases{"odesk.programs", [] {
         expect(known->all().empty());
         const auto offered = known->offers(packed(root, "0.1.0"));
         expect(offered && offered->name == "notes" && offered->version == "0.1.0" && offered->publisher.size() == 64u && !known->offers(root / "nothing")) << (offered ? "" : offered.error());
-        const auto placed = known->install(packed(root, "0.1.0"), {});
+        expect(!known->install(packed(root, "0.1.0"), {}, "another's digest") && known->all().empty()) << "not the one that was asked about";
+        const auto placed = known->install(packed(root, "0.1.0"), {}, offered->digest);
         expect(fatal(placed.has_value())) << (placed ? "" : placed.error());
         const auto all = known->all();
         expect(fatal(all.size() == 1u));
         expect(all[0].name == "notes" && all[0].title == "便笺" && all[0].summary == "Notes, found as you type" && all[0].installed && all[0].version == "0.1.0") << all[0].title;
-        const auto next = known->install(packed(root, "0.2.0"), {});
+        const auto next = known->install(packed(root, "0.2.0"), {}, {});
         expect(next && next->version == "0.2.0" && next->before == "0.1.0") << (next ? "" : next.error());
         const auto was = known->previous("notes");
         expect(was && was->version == "0.1.0") << (was ? "" : was.error());
-        const auto broken = known->install(packed(root, "0.3.0", "throw new Error('no');\n"), {});
+        const auto broken = known->install(packed(root, "0.3.0", "throw new Error('no');\n"), {}, {});
         expect(!broken && known->all()[0].version == "0.1.0") << "one that does not run is not installed";
-        expect(!known->start("notes", {}, root / "place").has_value()) << "without omui's player nobody shows it, which is said";
+        expect(!known->start("notes", root / "place").has_value()) << "without omui's player nobody shows it, which is said";
         expect(known->uninstall("notes").has_value() && known->all().empty() && !known->uninstall("notes"));
     };
 
     "the programs of a folder, by their names; one is started with where it comes in"_test = [] {
         if constexpr (os::is_windows) return;    // what runs is told by its ending there
         const auto root = fresh("folder");
-        put(root / "programs" / "says", std::format("#!/bin/sh\nprintf '%s %s' \"$OPENSAL\" \"$1\" > '{}'\nexit 3\n", (root / "said").string()));
+        put(root / "programs" / "says", std::format("#!/bin/sh\nprintf '%s %s' \"$OPENSAL\" \"$#\" > '{}'\nexit 3\n", (root / "said").string()));
         put(root / "programs" / "readme.txt", "no program");
         fs::permissions(root / "programs" / "says", fs::perms::owner_all);
         const auto known = odesk::programs({.applications = {}, .player = {}, .folders = {root / "programs", root / "nowhere"}, .locale = {}});
         const auto all = known->all();
         expect(fatal(all.size() == 1u && all[0].name == "says" && !all[0].installed)) << all.size();
-        const auto ended = known->start("says", {"hello"}, root / "place");
+        const auto ended = known->start("says", root / "place");
         expect(fatal(ended.has_value())) << (ended ? "" : ended.error());
         std::optional<int> code;
         for (int look = 0; look < 500 && !code; ++look) {
@@ -85,8 +86,8 @@ static UTest cases{"odesk.programs", [] {
             if (!code) std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
         expect(code == 3) << code.value_or(-1);
-        expect(os::fs::read(root / "said").value_or("") == std::format("local:{} hello", (root / "place").string())) << os::fs::read(root / "said").value_or("");
-        const auto none = known->start("nobody", {}, root / "place");
+        expect(os::fs::read(root / "said").value_or("") == std::format("local:{} 0", (root / "place").string())) << os::fs::read(root / "said").value_or("");
+        const auto none = known->start("nobody", root / "place");
         expect(!none && none.error().contains("nobody"));
     };
 }};

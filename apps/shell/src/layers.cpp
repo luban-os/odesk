@@ -75,7 +75,7 @@ struct Interface::State {
     omui::Signal<std::uint64_t> moved = omui::signal<std::uint64_t>(0);     // another when windows set out
 
     State(omui::Runtime& ground, omui::Runtime& over, Options given)
-        : ground{ground}, over{over}, options{std::move(given)}, plugins{workbench::HostOptions{.product = "odesk", .gives = {"desk@1"}, .project = options.own.parent_path()}} {}
+        : ground{ground}, over{over}, options{std::move(given)}, plugins{workbench::HostOptions{.product = "odesk", .gives = {"desk@1"}, .project = options.own.parent_path(), .programs = false}} {}
 
     void trouble(std::string what) {
         const auto id = std::format("notice-{}", ++noticed);
@@ -207,12 +207,13 @@ struct Interface::State {
     }
 
     // What `find` finds, in this order where nothing is typed: the windows by their names, what a person does with the one in
-    // front, the workspaces, what the desktop shows and does as a whole. What only an agent asks for is an agent's to find.
+    // front, the workspaces, what the desktop shows and does as a whole. What only an agent asks for is an agent's to find; and
+    // each of these is asked as the person's own, so it is run by their hand alone.
     void finds() {
         auto& set = omui::palette::command_set("desktop");
         while (!set.commands().empty()) set.remove(std::string(set.commands().front().source));
         const auto offers = [&](std::string id, std::string title, std::string keywords, std::function<void()> does) {
-            set.add({.id = std::move(id), .source = "desktop", .operation = {}, .title = std::move(title), .keywords = std::move(keywords), .params = {}, .effect = omui::Effect::reversible},
+            set.add({.id = std::move(id), .source = "desktop", .operation = {}, .title = std::move(title), .keywords = std::move(keywords), .params = {}, .effect = omui::Effect::reversible, .person = true},
                     [does = std::move(does)](const omui::palette::Call&) -> omui::palette::Outcome { return does(), omui::palette::Outcome{}; });
         };
         const auto words = [](std::string_view key, const Value& of = Value{}.set("window", std::string{})) { return omui::translate(std::format("find.{}", key), of); };
@@ -248,7 +249,7 @@ struct Interface::State {
         offers("replay", words("replay"), "past history replay", [this] { opens("replay"); });
         offers("stop", words(stopped ? "go_on" : "stop"), "agents stop", [this, stopped] { asks(stopped ? "desktop.go_on" : "desktop.stop", Value{}); });
         // Something said to whoever works here, at the window in front; they find it among the desktop's remarks.
-        set.add({.id = "remark", .source = "desktop", .operation = {}, .title = window ? words("remark", named) : words("remark.desktop"), .keywords = "agent remark note tell say", .params = {{.name = "text", .type = "string", .doc = words("remark.text"), .values = {}}}, .effect = omui::Effect::reversible},
+        set.add({.id = "remark", .source = "desktop", .operation = {}, .title = window ? words("remark", named) : words("remark.desktop"), .keywords = "agent remark note tell say", .params = {{.name = "text", .type = "string", .doc = words("remark.text"), .values = {}}}, .effect = omui::Effect::reversible, .person = true},
                 [this, window](const omui::palette::Call& call) -> omui::palette::Outcome { return remarks(window, text_of(call.args, "text")), omui::palette::Outcome{}; });
     }
 

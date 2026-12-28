@@ -470,6 +470,8 @@ UTest Desktop__AnInterfaceLiesBeneathAndAboveTheWindows{"Desktop.AnInterfaceLies
         std::ranges::fill(std::span(reinterpret_cast<std::uint32_t*>(into.data()), 1280 * 40), 0xff00ff00);
         shell.send(provider::Memory{2, bytes});
         shell.send(surface::Frame{2, 2, sizes[1].size, 2, 0, 1280 * 4, 1280, 800, {}});
+        // A pointer moves whether it was drawn already or not.
+        for (int n = 0; n < 200; ++n) one->desktop->points(700 + n % 2, 600);
         shown(700, 20, 0xff00ff00), shown(700, 600, 0xff0000ff), shown(200, 300, 0xffff0000);
         const auto facts = one->desktop->facts();
         expect(facts.windows.size() == 1 && facts.programs.size() == 1) << "it is no program among the others";
@@ -528,6 +530,22 @@ UTest Desktop__AnInterfaceLiesBeneathAndAboveTheWindows{"Desktop.AnInterfaceLies
     // It is gone: every window is where it is, upon the plain picture.
     shown(200, 300, 0xffff0000);
     expect(sooner([&] { return colour(700, 600) != 0xff0000ff && colour(700, 20) != 0xff00ff00; }));
+}};
+
+UTest Desktop__APressThatPutsAMenuAwayIsUponWhatWasPressed{"Desktop.APressThatPutsAMenuAwayIsUponWhatWasPressed", tag{"desktop"}, [] {
+    const auto one = room();
+    Desk       notes{one, {.name = "notes", .actor = {}, .confined = {}}};
+    paints(notes, 1, window(notes, {.surface = 1, .title = "One", .width = 400, .height = 300}), 0xffff0000, 1);
+    notes.send(surface::Pop{.surface = 2, .of = 1, .x = 20, .y = 20, .wide = 60, .high = 16, .side = opensal::Side::below, .takes = surface::Takes::keys, .width = 90, .height = 120});
+    expect(fatal(until<surface::State>(notes, [](const surface::State& s) { return s.surface == 2 && (s.flags & is::seen); }).has_value()));
+    paints(notes, 3, window(notes, {.surface = 3, .title = "Three", .width = 400, .height = 300}), 0xff00ff00, 3);
+    expect(one->desktop->place(notes.window(1)->id, {100, 100, 400, 326}) && one->desktop->place(notes.window(3)->id, {700, 100, 400, 326}));
+    one->desktop->focus(notes.window(1)->id);
+    expect(fatal(notes.at(2).has_value())) << "the menu is there";
+    one->desktop->points(800, 300), one->desktop->presses(button::left, true), one->desktop->presses(button::left, false);
+    expect(until<provider::Gone>(notes, [](const provider::Gone& g) { return g.number == 2; }).has_value());
+    const auto press = until<surface::Pointer>(notes, [](const surface::Pointer& p) { return p.does == surface::Does::presses; });
+    expect(press && press->surface == 3 && notes.window(3)->focused);
 }};
 
 UTest Desktop__WhatTheDesktopSaysItselfIsOutOfEverybodysReach{"Desktop.WhatTheDesktopSaysItselfIsOutOfEverybodysReach", tag{"desktop"}, [] {

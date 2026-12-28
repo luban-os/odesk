@@ -796,8 +796,12 @@ struct Desktop::State {
         if (trusted_at(at_x, at_y)) return {};
         for (const auto& [p, s] : before()) {
             if (s->as == As::tip || !has(s->around, at_x, at_y)) continue;
-            // Where the interface's upper layer is clear, there is nothing of it.
-            if (s->layer == Shape::Layer::over && !(s->across == width && s->down == height && s->pixels[static_cast<std::size_t>(at_y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(at_x)] >> 24 >= 16)) continue;
+            // Where the interface's upper layer is clear, there is nothing of it. (Of one that was not drawn yet nothing is read.)
+            if (s->layer == Shape::Layer::over) {
+                if (s->across != width || s->down != height) continue;
+                if (s->pixels.empty()) reads(*s);
+                if (s->pixels[static_cast<std::size_t>(at_y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(at_x)] >> 24 < 16) continue;
+            }
             const bool kept = std::ranges::any_of(p->shapes, [&](const Shape& other) { return other.as == As::modal && other.of == s->display; });
             if (kept) return {};
             return {p, s};
@@ -889,8 +893,8 @@ struct Desktop::State {
                 x = person_x = at_x, y = person_y = at_y, by_person = true;
                 return answered();
             }
-            const auto [p, s] = beneath(pixel_of(*to_x, width), pixel_of(*to_y, height));
-            dismiss(p, s);
+            auto [p, s] = beneath(pixel_of(*to_x, width), pixel_of(*to_y, height));
+            s = dismiss(p, s);
             if (!s) return;
             fingers_on = {p->number, s->display};
             if (s->as != As::list && s->as != As::tip) type_to(fingers_on);
@@ -917,8 +921,8 @@ struct Desktop::State {
         }
         if (!down && std::exchange(ignored, ignored == button ? 0 : ignored) == button) return;
         if (down && buttons.empty()) {
-            const auto [p, s] = beneath(x, y);
-            dismiss(p, s);
+            auto [p, s] = beneath(x, y);
+            s = dismiss(p, s);
             if (s) {
                 if (s->as != As::list && s->as != As::tip) {
                     const auto on = s->display;
@@ -1024,8 +1028,10 @@ struct Desktop::State {
             arranged();
         }
     }
-    // What popped up goes when a person presses elsewhere, but for what they press upon and that is of.
-    void dismiss(Program* pressed, Shape* upon) {
+    // What popped up goes when a person presses elsewhere, but for what they press upon and that is of; that one, where it is
+    // now (its neighbours are gone).
+    Shape* dismiss(Program* pressed, Shape* upon) {
+        const auto on = upon ? upon->display : 0;
         std::vector<std::pair<Program*, std::uint32_t>> go;
         for (auto& [number, p] : programs) {
             std::set<std::uint32_t> stays;
@@ -1035,6 +1041,7 @@ struct Desktop::State {
                 if (beside(s.as) && !stays.contains(s.display)) go.emplace_back(p.get(), s.display);
         }
         for (const auto& [p, display] : go) goes(*p, display, "a person pressed elsewhere");
+        return on ? shape(*pressed, on) : nullptr;
     }
     void shows_pointer() {
         if (!screen) return;

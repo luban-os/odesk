@@ -26,7 +26,7 @@ public:
         std::ranges::sort(out, {}, &Startable::name);
         return out;
     }
-    std::expected<Ended, std::string> start(std::string_view name, std::vector<std::string> arguments, const fs::path& place) override {
+    std::expected<Ended, std::string> start(std::string_view name, const fs::path& place) override {
         os::process::spawn_options how;
         if (const auto one = installed_.find(name); one && one->enabled) {
             if (options_.player.empty()) return std::unexpected(std::format("`{}` is shown by omui's player, which is not here", name));
@@ -38,7 +38,6 @@ public:
             if (found == known.end()) return std::unexpected(std::format("no program `{}` is here", name));
             how.program = found->second;
         }
-        std::ranges::move(arguments, std::back_inserter(how.args));
         how.env = {{"OPENSAL", "local:" + os::fs::utf8(place)}};
         how.out = how.err = os::process::stdio::inherit;
         how.bound_lifetime = true;    // a program of a desktop's goes with it
@@ -54,9 +53,10 @@ public:
         return omui::app::offered(*bytes).transform([](auto what) { return agent::Offered{.name = std::move(what.name), .version = std::move(what.version), .publisher = std::move(what.publisher), .digest = std::move(what.digest)}; });
     }
     // It runs here before it is placed: one that does not is not installed.
-    std::expected<Startable, std::string> install(const fs::path& file, const std::optional<std::string>& publisher) override {
+    std::expected<Startable, std::string> install(const fs::path& file, const std::optional<std::string>& publisher, std::string_view digest) override {
         const auto bytes = os::fs::read(file);
         if (!bytes) return std::unexpected(std::format("{}: {}", os::fs::utf8(file), bytes.error().message()));
+        if (const auto what = omui::app::offered(*bytes); !digest.empty() && (!what || what->digest != digest)) return std::unexpected(std::format("{} is another file than the one that was asked about", os::fs::utf8(file)));
         return installed_.install(*bytes, {.publisher = publisher, .replace = true, .check = [](const omui::app::Manifest&, const fs::path& directory) { return omui::app::Alone::start(directory).transform([](const auto&) {}); }})
             .transform([this](const auto& one) { return said_of(one); });
     }

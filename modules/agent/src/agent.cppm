@@ -49,11 +49,13 @@ class Programs {
 public:
     virtual ~Programs() = default;
     virtual std::vector<Startable> all() = 0;
-    // Started, to come in at this place. What tells that it ended, and by which code.
+    // Started as its person put it there, to come in at this place: whoever asks gives it no words of theirs, and asks it by its
+    // own operations once it is there. What tells that it ended, and by which code.
     using Ended = std::function<std::optional<int>()>;
-    virtual std::expected<Ended, std::string>     start(std::string_view name, std::vector<std::string> arguments, const std::filesystem::path& place) = 0;
+    virtual std::expected<Ended, std::string>     start(std::string_view name, const std::filesystem::path& place) = 0;
     virtual std::expected<Offered, std::string>   offers(const std::filesystem::path& file) = 0;
-    virtual std::expected<Startable, std::string> install(const std::filesystem::path& file, const std::optional<std::string>& publisher) = 0;
+    // `digest`: of the file a person was asked about ("" none was): another one is not installed.
+    virtual std::expected<Startable, std::string> install(const std::filesystem::path& file, const std::optional<std::string>& publisher, std::string_view digest) = 0;
     virtual std::expected<Startable, std::string> previous(std::string_view name) = 0;
     virtual std::expected<void, std::string>      uninstall(std::string_view name) = 0;
 };
@@ -105,8 +107,9 @@ public:
     // stay; of one who asks, the latest three. Its number.
     std::uint64_t look_at(Facts::LookAt what);
     bool          looked(std::uint64_t number);
-    // Whether this file is still the one that the question of this approval was about: what the person read is what is done.
-    bool          is_as_asked(std::uint64_t approval, const std::filesystem::path& file) const;
+    // The digest of the file that the question of this approval was about, where it is still the one there: what the person read
+    // is what is done.
+    std::optional<std::string> as_asked(std::uint64_t approval, const std::filesystem::path& file) const;
     // A program that was started here ended, and not as one ends that is done: the person is told.
     void          ended(std::string_view program);
     void stop(bool stops, std::string_view by);
@@ -131,9 +134,12 @@ std::string json(const Facts& facts);
 // The desktop's words (words.cpp): those the core says by itself; an agent's request as a question a person decides by; that
 // an agent looked, and that a program ended by itself.
 const Phrases& phrases_in(std::string_view locale);
-// What a request does, by the names of what it is about; none where there are no words for it.
-std::optional<std::string> words_of(std::string_view operation, std::string_view request, const Facts& facts, std::string_view locale);
+// What a request does, by the names of what it is about; none where there are no words for it. `whole`: nothing it is given is
+// shortened.
+std::optional<std::string> words_of(std::string_view operation, std::string_view request, const Facts& facts, std::string_view locale, bool whole = false);
+// Whole: a person says yes to nothing they were not shown. One that is longer than they read (`read_whole`) is not put to them.
 Question       question_of(const meng::agent::Approval& asked, const Facts& facts, std::string_view locale);
+bool           read_whole(const Question& question);
 std::string    words_of_look(std::string_view who, std::string_view why, std::string_view locale);
 std::string    words_of_end(std::string_view program, std::string_view locale);
 // Of an application's file: what it is and who signed it, or why it is none.

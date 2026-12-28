@@ -31,7 +31,7 @@ There is one kind of agent; what sets one apart is what it was granted. Two posi
 - What an agent may is changed while the desktop runs, and holds at once: `desktop.level`, `desktop.grant` (one operation, a place, a time) and `desktop.take_back`. Grants are written as openas writes them.
 - What is beyond that the owner is asked about, or the admin in their stead; nobody answers their own question. A yes is for the request that was read, and for no other.
 - A program is asked in the agent's name and up to its level (`desktop.request`). What the program would not do unasked, the desktop asks about.
-- A question is drawn and heard by the core, over everything. Neither the interface nor a program can write, cover or press it, and one press stops every agent.
+- A question is drawn and heard by the core, over everything. Neither the interface nor a program can write, cover or press it. It says all of what is asked; one too long to be read whole is not put to the person, and whoever asked is told. One press stops every agent, and ends every yes that was not used yet.
 - What the person points at is told to nobody who does not ask; who asks gives a reason, is put on record, and the person sees it.
 
 ## The interface is plugins, changed as it runs
@@ -40,7 +40,7 @@ The shell has places (`desk/bar`, `desk/ground`, `desk/find`, `desk/views`, `des
 
 - Every file of every plugin is a source an agent reads and edits (`desktop.request` without `window`: the subject `plugin`). An edit is put in at once, with what was open kept; what would not be shown is refused and nothing changes.
 - The interface shipped is never written over: a person's own set is kept apart with its history, follows what is shipped where nothing was changed, and goes back to it by one operation. An interface that ends three times within a minute is started as it is shipped.
-- A version of the desktop is its interface and how it stands together: light or dark, the workspaces, where each program's windows are. An agent tries another on a branch (`plugin.history.branch`, `.switch`) and comes back; an undo is of what was edited alone.
+- A version of the desktop is its interface and how it stands together: light or dark, the workspaces, where each program's windows are. An agent tries another on a branch (`plugin.history.branch`, `.switch`) and comes back; a merge is of the interface alone, and the desktop stands as it stands now; an undo is of what was edited alone.
 - The bar, what finds and the notices are the person's way about: an agent that is not the admin is asked about first.
 - Questions, the word that stops every agent and the desktop's mark are the core's, and no part of any plugin.
 
