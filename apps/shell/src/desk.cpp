@@ -16,11 +16,13 @@ Rect rect_of(const omui::Value* at) {
     const auto* const four = at ? at->list() : nullptr;
     return four && four->size() == 4 ? Rect{(*four)[0].as_double(), (*four)[1].as_double(), (*four)[2].as_double(), (*four)[3].as_double()} : Rect{};
 }
-Answer answer_of(const meng::agent::Answered& said) {
-    Answer out{.done = said.exit_code == 0};
-    for (const auto& line : said.records) {
+Answer answer_of(std::span<const std::string> records) {
+    Answer out;
+    for (const auto& line : records) {
         const auto record = read(line);
         const auto kind = record.get("kind");
+        if (kind && kind->as_string() == "result")
+            if (const auto* const code = record.get("exitCode")) out.done = code->as_int() == 0;
         if (kind && kind->as_string() == "data")
             if (const auto* const data = record.get("data")) out.data = *data;
         if (kind && kind->as_string() == "error")
@@ -63,8 +65,13 @@ private:
     };
     void hears_all(meng::agent::Session& session, std::stop_token ends) {
         for (std::uint64_t version = 0; !ends.stop_requested();) {
-            // A second at a time: whoever ends it waits no longer than that.
-            const auto said = answer_of(meng::agent::answer_to(session, version ? std::format(R"({{"op":"desktop.wait","since":{},"most":1}})", version) : std::string{R"({"op":"desktop.state"})"}, std::chrono::seconds{10}));
+            // It waits as long as nothing is other; whoever ends it waits for one look at the connection.
+            auto all = std::make_shared<std::vector<std::string>>();
+            const auto over = [&] { return !all->empty() && all->back().contains(R"("kind":"result")"); };
+            session.request(version ? std::format(R"({{"op":"desktop.wait","since":{},"most":60}})", version) : std::string{R"({"op":"desktop.state"})"}, [all](std::string_view line) { all->emplace_back(line); });
+            while (!over() && !ends.stop_requested()) session.poll();
+            if (!over()) return;
+            const auto said = answer_of(*all);
             if (!said.done) return home_.run([home = home_, why = said.error] { home.gone(why); });
             auto facts = facts_of(said.data);
             if (!facts || facts->version == version) continue;
@@ -83,7 +90,7 @@ private:
                 if (drawn_) one.text = *std::exchange(drawn_, std::nullopt);
                 else one = std::move(lines_.front()), lines_.pop_front();
             }
-            const auto said = answer_of(meng::agent::answer_to(session, one.text, std::chrono::seconds{10}));
+            const auto said = answer_of(meng::agent::answer_to(session, one.text, std::chrono::seconds{10}).records);
             if (one.then) home_.run([then = std::move(one.then), said] { then(said); });
         }
     }

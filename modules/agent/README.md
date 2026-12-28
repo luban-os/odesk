@@ -18,4 +18,4 @@ The desktop as an agent finds it: one subject of [magent](https://github.com/men
 
 The catalogs are odesk.client's ([desktop.ops.xdef.ts](../client/desktop.ops.xdef.ts)): whoever asks goes by them.
 
-Tests (`mcpp test`): a desktop with two programs, operated by requests alone.
+Tests (`mcpp test`): a desktop with two programs, operated by requests alone, and [opendesk](https://github.com/openlifa/opendesk)'s suite, which it passes whole.

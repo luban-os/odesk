@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # xdesk's rules (AGENTS.md), checked on every push before the builds:
 #   layers   a module imports the standard library, mcpp-index's libraries (wlroots, wayland), base's
-#            modules, the standards beneath a desktop (openkal, openhal, opensal, openas), osal and
+#            modules, the standards of a desktop (openkal, openhal, opensal, opendesk, openas), osal and
 #            magent, mrender for the desktop's own letters, and its own: never xlings.* or Luban's; the
 #            interface (apps/shell), and it alone, the framework it draws with (omui, workbench, hanim)
 #   headers  a C header is read only in a package's native binding (modules/*/src/native: xkbcommon, pixman,
@@ -17,7 +17,7 @@ fail=0
 own="$(grep -rhoE --exclude-dir=target '^export module [A-Za-z0-9_.]+' --include='*.cppm' --include='*.cpp' . | awk '{print $3}' | tr -d ';' | sort -u)"
 while IFS=: read -r file line rest; do
   module="$(sed -E 's/^[[:space:]]*(export[[:space:]]+)?import[[:space:]]+([A-Za-z0-9_.:]+).*/\2/' <<<"$rest")"
-  case "$module" in std|std.*|mcpplibs.*|nlohmann.*|compat.*|:*|wlroots|wlroots.*|freedesktop.*|opensal|opensal.*|openhal.*|openkal.*|osal.*|openas|meng.agent|meng.agent.*|mlibs.*|mrender.*|openbus|openbus.*|luban.testkit*|luban.platform|luban.i18n|luban.telemetry|luban.xbus*) continue ;; esac
+  case "$module" in std|std.*|mcpplibs.*|nlohmann.*|compat.*|:*|wlroots|wlroots.*|freedesktop.*|opensal|opensal.*|opendesk|opendesk.*|openhal.*|openkal.*|osal.*|openas|meng.agent|meng.agent.*|mlibs.*|mrender.*|openbus|openbus.*|luban.testkit*|luban.platform|luban.i18n|luban.telemetry|luban.xbus*) continue ;; esac
   [[ $file == ./apps/shell/* ]] && case "$module" in omui|omui.*|workbench|workbench.*|hanim|hanim.*) continue ;; esac
   grep -qxF "$module" <<<"$own" && continue
   echo "layers: $file:$line imports $module, which is not xdesk's, base's or mcpp-index's"; fail=1

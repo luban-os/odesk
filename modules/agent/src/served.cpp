@@ -25,7 +25,7 @@ Served::Served(Oversight& oversight, std::string name, openas::Actor actor, Role
     state.options = {.access = oversight.admits(actor, role), .actor = std::move(actor), .facts = books.facts, .changes = books.changes, .annotations = books.annotations, .claims = books.claims,
                      .clock = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); },
                      .presence = books.presence, .acts = books.acts, .approvals = books.approvals};
-    kernel::EndpointOptions how{.name = std::move(name), .app = "odesk", .interface_name = "odesk.desktop@0.1",
+    kernel::EndpointOptions how{.name = std::move(name), .app = "odesk", .interface_name = "opendesk.desktop@0.1",
                                 .session = [&state](const kernel::Caller&) {
                                     std::vector<kernel::Subject*> all{&state.subject};
                                     if (state.draws) all.push_back(&state.interface);

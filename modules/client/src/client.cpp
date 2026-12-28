@@ -16,8 +16,9 @@ public:
         reply_ = reply;
         if (const auto sent = to_.send(line); !sent) gone(sent.error());
     }
+    // Until a line comes, which ends the wait at once, or half a second: whoever waits long is seldom woken.
     void poll() override {
-        for (auto most = std::chrono::milliseconds{20};; most = {}) {
+        for (auto most = std::chrono::milliseconds{500};; most = {}) {
             auto line = to_.receive(most);
             if (!line) return gone(line.error());
             if (!*line) return;

@@ -22,8 +22,8 @@ sources = ["src/*.cppm", "src/*.cpp"]
 [dependencies]
 xdesk.xdesk-layout = { path = "../layout" }
 openwx.openwx    = { path = "../openwx" }
-osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "9d35fe1f081c84efc6066d310fdc8d20a00ab2f6" }
-osal.letters     = { git = "https://github.com/luban-os/osal.git", rev = "9d35fe1f081c84efc6066d310fdc8d20a00ab2f6" }
+osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "f5fcbb7001b585b4368af60cc00663f4ebc98d95" }
+osal.letters     = { git = "https://github.com/luban-os/osal.git", rev = "f5fcbb7001b585b4368af60cc00663f4ebc98d95" }
 openlifa.opensal = "0.8.1"
 openlifa.openhal = "0.7.0"
 mcpplibs.openkal = ">=0.27.1, <0.28.0"
@@ -33,6 +33,6 @@ openhal.link     = { git = "https://github.com/luban-os/ohal.git", rev = "6fcd62
 programs = "directory"
 
 [dev-dependencies]
-osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "9d35fe1f081c84efc6066d310fdc8d20a00ab2f6" }
+osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "f5fcbb7001b585b4368af60cc00663f4ebc98d95" }
 openlifa.opensal-conformance = "0.8.1"
 mcpplibs.mtest   = "0.11.6"

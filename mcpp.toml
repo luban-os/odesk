@@ -39,8 +39,8 @@ cursorkit      = { path = "modules/cursor" }
 tray           = { path = "modules/tray" }
 mcpplibs.os    = "0.4.27"
 # base, by a commit of its main (D84)
-luban.i18n    = { git = "https://github.com/luban-os/base.git", rev = "f271d81179af81d887631957d108695c8603bfc0" }
-luban.testkit = { git = "https://github.com/luban-os/base.git", rev = "f271d81179af81d887631957d108695c8603bfc0" }
+luban.i18n    = { git = "https://github.com/luban-os/base.git", rev = "07419558f57f63e24189f306e1e2779307788d6a" }
+luban.testkit = { git = "https://github.com/luban-os/base.git", rev = "07419558f57f63e24189f306e1e2779307788d6a" }
 # what the tests of opensal-wlr, cursorkit and tray import, at the commit opensal-wlr and the window name
-opensal.opensal = { git = "https://github.com/luban-os/base.git", rev = "f271d81179af81d887631957d108695c8603bfc0" }
-luban.platform  = { git = "https://github.com/luban-os/base.git", rev = "f271d81179af81d887631957d108695c8603bfc0" }
+opensal.opensal = { git = "https://github.com/luban-os/base.git", rev = "07419558f57f63e24189f306e1e2779307788d6a" }
+luban.platform  = { git = "https://github.com/luban-os/base.git", rev = "07419558f57f63e24189f306e1e2779307788d6a" }

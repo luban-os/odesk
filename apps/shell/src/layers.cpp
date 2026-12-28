@@ -373,7 +373,7 @@ struct Interface::State {
             if (windows && windows->list()) of = std::ranges::count(*windows->list(), name, [](const Value& one) { return text_of(one, "program"); });
             const bool did = last != done.rend();
             agents.push_back({std::format("agent-{}", agents.size()), Value{}.set("name", name).set("actor", actor).set("role", text_of(each, "role")).set("number", static_cast<std::int64_t>(agents.size())).set("windows", of)
-                                         .set("last", did ? text_of(*last, "words") : std::string{}).set("done", !did || (last->get("done") && last->get("done")->as_bool())).set("when", did ? text_of(*last, "when") : std::string{})});
+                                         .set("last", did ? text_of(*last, "words") : std::string{}).set("done", !did || text_of(*last, "outcome") == "needs-answer" || (last->get("done") && last->get("done")->as_bool())).set("when", did ? text_of(*last, "when") : std::string{})});
         }
         put("agents", agents);
     }
@@ -394,7 +394,7 @@ struct Interface::State {
         const auto window = static_cast<std::int64_t>(number_of(what, "window"));
         const double now = over.now().count();
         presence->come(actor, now);
-        meng::agent::Act act{.actor = actor, .kind = !well ? ActKind::refuse : kind == kinds.end() ? ActKind::look : kind->second, .operation = operation, .targets = {}, .text = text_of(what, "words"), .at = now};
+        meng::agent::Act act{.actor = actor, .kind = text_of(what, "outcome") == "needs-answer" ? ActKind::ask : !well ? ActKind::refuse : kind == kinds.end() ? ActKind::look : kind->second, .operation = operation, .targets = {}, .text = text_of(what, "words"), .at = now};
         if (window > 0) act.targets.push_back({"desktop", std::format("window/{}", window)});
         act.number = acts->begin(act), act.ended = now;
         acts->end(act);

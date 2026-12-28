@@ -14,6 +14,6 @@ kind = "lib"
 sources = ["src/*.cppm", "src/*.cpp", "src/catalog/*.cppm"]
 
 [dependencies]
-"meng.agent" = { git = "https://github.com/meng-engine/magent.git", rev = "d0e256c88a3e2c2d3e8d884adfdee6a5f926d88a", features = ["host"] }
-meng.agent.control = { git = "https://github.com/meng-engine/magent.git", rev = "d0e256c88a3e2c2d3e8d884adfdee6a5f926d88a" }
+"meng.agent" = { git = "https://github.com/meng-engine/magent.git", rev = "ea4abe8e50682e04c76206b5c6544b03387c8071", features = ["host"] }
+meng.agent.control = { git = "https://github.com/meng-engine/magent.git", rev = "ea4abe8e50682e04c76206b5c6544b03387c8071" }
 openlifa.openas = "0.2.8"

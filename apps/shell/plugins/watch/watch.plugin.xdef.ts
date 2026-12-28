@@ -27,6 +27,7 @@ export default definePlugin({
         admin: "administers",
         owner: "owns this desktop",
         refused: "was not done",
+        waits: "asked you first",
         you: "You",
       },
       "zh-Hans": {
@@ -44,6 +45,7 @@ export default definePlugin({
         admin: "管理这个桌面",
         owner: "拥有这个桌面",
         refused: "没有做成",
+        waits: "先问了你",
         you: "你",
       },
     },

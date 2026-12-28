@@ -10,14 +10,14 @@ const head = (id: string, text: unknown, end: unknown[]) => ({ type: "row", id: 
 const button = (id: string, label: unknown, press: object, name: string) => ({ type: "tool_button", id: at(id), props: { label }, on: { activated: [press] }, children: [icon(`${id}.icon`, name)] });
 
 // What was done: when, what, by whom. One that was about a window shows it when it is pressed.
-const who = { expr: "(each.actor == 'person' ? tr('watch.you') : each.name) + (each.done ? '' : ' · ' + tr('watch.refused'))" };
+const who = { expr: "(each.actor == 'person' ? tr('watch.you') : each.name) + (each.done ? '' : ' · ' + tr(each.outcome == 'needs-answer' ? 'watch.waits' : 'watch.refused'))" };
 const done = (id: string) => ({
   type: "row",
   id: at(id),
   props: { gap: 10, align: "start", grow: 1, min_width: 0 },
   children: [
     words(`${id}.when`, { expr: "each.when" }, { style: "figures", width: 36, shrink: 0 }),
-    { type: "column", id: at(`${id}.said`), props: { grow: 1, min_width: 0 }, children: [words(`${id}.words`, { expr: "each.words" }, { color: "text", wrap: true, max_lines: 2 }), words(`${id}.who`, who, { color: { expr: "each.done ? 'text_muted' : 'danger'" } })] },
+    { type: "column", id: at(`${id}.said`), props: { grow: 1, min_width: 0 }, children: [words(`${id}.words`, { expr: "each.words" }, { color: "text", wrap: true, max_lines: 2 }), words(`${id}.who`, who, { color: { expr: "each.done || each.outcome == 'needs-answer' ? 'text_muted' : 'danger'" } })] },
   ],
 });
 
