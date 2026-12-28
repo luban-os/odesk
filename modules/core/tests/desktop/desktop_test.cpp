@@ -545,7 +545,7 @@ UTest Desktop__WhatTheDesktopSaysItselfIsOutOfEverybodysReach{"Desktop.WhatTheDe
     int x = 0, y = 0;                                                       // the last pixel of the colour only its yes has
     for (int row = 0; row < shown.height; ++row)
         for (int column = 0; column < 400; ++column)
-            if (at(column, row) == 0xff3b82f6 || at(column, row) == 0xff2563eb) x = column, y = row;
+            if (at(column, row) == 0xff2563eb) x = column, y = row;
     expect(fatal(x > 300 && y > 60)) << std::format("{} {}", x, y);
     // One who comes by a program's hand presses nothing, nor does a person who could not have read it yet.
     press(x - 8, y - 4);

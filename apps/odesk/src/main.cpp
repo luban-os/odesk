@@ -166,7 +166,7 @@ int desktop(int count, char** given) {
     for (const auto& [name, role] : names) {
         const bool person = name == kPerson;
         const openas::Actor actor{person ? openas::Kind::person : openas::Kind::agent, person ? std::string() : name, {}};
-        if (const auto listens = desktop.listen(folder / os::fs::from_utf8(name), {.name = name, .actor = person ? std::string() : "agent:" + name, .confined = {}}); !listens) return refuses(listens.error());
+        if (const auto listens = desktop.listen(folder / os::fs::from_utf8(name), {.name = name, .actor = person ? std::string() : "agent:" + name, .confined = {}, .role = person ? std::string() : std::string(odesk::agent::name_of(role))}); !listens) return refuses(listens.error());
         served.push_back(std::make_unique<odesk::agent::Served>(oversight, endpoint_of(name), actor, role));
         if (const auto started = served.back()->start(); !started) return refuses(started.error());
         std::cout << std::format("{}: OPENSAL=local:{}, endpoint {}", name, os::fs::utf8(folder / os::fs::from_utf8(name)), endpoint_of(name)) << std::endl;

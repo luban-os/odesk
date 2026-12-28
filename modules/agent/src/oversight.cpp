@@ -1,6 +1,7 @@
 module odesk.agent;
 
 import std;
+import mlibs.json;
 import openas;
 import odesk.client;
 import odesk.core;
@@ -15,6 +16,7 @@ namespace {
 
 constexpr std::array<std::pair<Role, std::string_view>, 4> kRoles{{{Role::ordinary, "ordinary"}, {Role::observer, "observer"}, {Role::admin, "admin"}, {Role::owner, "owner"}}};
 
+std::int64_t seconds(std::chrono::system_clock::time_point at) { return std::chrono::duration_cast<std::chrono::seconds>(at.time_since_epoch()).count(); }
 std::string_view named(const openas::Actor& actor) { return actor.kind == openas::Kind::person ? std::string_view{"the person"} : std::string_view{actor.name}; }
 
 }  // namespace
@@ -40,6 +42,13 @@ struct Oversight::State {
     std::vector<std::pair<std::uint64_t, std::uint64_t>>        approvals;    // by which number, which one is shown
     std::uint64_t                                               last { 0 };
     bool                                                        stopped { false };
+    // When each thing on record was done, its words then, and how the desktop was: of the latest.
+    struct Done { std::uint64_t number; std::chrono::system_clock::time_point at; std::string line; };
+    struct Moment { std::uint64_t version, log; std::chrono::system_clock::time_point at; std::string state; };
+    static constexpr std::size_t                                kKept = 300;
+    std::deque<Done>                                            done;
+    std::deque<Moment>                                          moments;
+    std::uint64_t                                               read { 0 };
     std::string                                                 note;
     Clock::time_point                                           noted_until {};
 
@@ -79,6 +88,23 @@ void Oversight::saw(const openas::Actor& actor, std::string_view why) {
     state_->note = words_of_look(named(actor), why, state_->locale), state_->noted_until = Clock::now() + std::chrono::seconds{5};
 }
 void Oversight::ask(Asked question) { state_->asked.emplace_back(++state_->last, std::move(question)); }
+
+std::string Oversight::log(std::uint64_t since, std::size_t most) const {
+    std::string out;
+    const auto  after = std::ranges::upper_bound(state_->done, since, {}, &State::Done::number);
+    const auto  count = static_cast<std::size_t>(state_->done.end() - after);
+    for (const auto& each : std::ranges::subrange(after + static_cast<std::ptrdiff_t>(count > most ? count - most : 0), state_->done.end())) out += (out.empty() ? "" : ",") + each.line;
+    return std::format(R"({{"last":{},"log":[{}]}})", state_->read, out);
+}
+std::string Oversight::past() const {
+    std::string out;
+    for (const auto& each : state_->moments) out += std::format(R"({}{{"version":{},"at":{},"log":{}}})", out.empty() ? "" : ",", each.version, seconds(each.at), each.log);
+    return std::format(R"({{"moments":[{}]}})", out);
+}
+std::optional<std::string> Oversight::past(std::uint64_t version) const {
+    const auto found = std::ranges::find(state_->moments, version, &State::Moment::version);
+    return found == state_->moments.end() ? std::nullopt : std::optional{found->state};
+}
 
 bool Oversight::stopped() const { return state_->stopped; }
 void Oversight::stop(bool stops, std::string_view by) {
@@ -123,6 +149,27 @@ std::optional<Clock::time_point> Oversight::look() {
         return true;
     });
 
+    // What was put on record since, said while what it was about is still there; and how the desktop is now.
+    const auto        facts = state.desktop.facts();
+    const auto        on = std::chrono::system_clock::now();
+    const std::size_t before = state.done.size();
+    for (const auto& fact : state.books.facts->read({.since = state.read, .limit = State::kKept})) {
+        state.read = fact.id;
+        if (fact.subject == "interface" || fact.operation == "approve") continue;
+        const auto request = mlibs::json::Document::parse(fact.request.empty() ? std::string("{}") : fact.request, "request");
+        const auto window = request ? request->root()["window"].integer().value_or(0) : 0;
+        const auto words = words_of(fact.operation, fact.operation == "desktop.pointed" ? std::format(R"({{"why":{}}})", kernel::json_text(fact.text)) : fact.request, facts, state.locale).value_or(fact.operation);
+        state.done.push_back({fact.id, on, std::format(R"({{"number":{},"actor":{},"name":{},"operation":{},"words":{},"outcome":{},"done":{},"text":{},"window":{},"at":{}}})", fact.id, kernel::json_text(openas::short_form(fact.actor)), kernel::json_text(named(fact.actor)), kernel::json_text(fact.operation),
+                                                       kernel::json_text(words), kernel::json_text(fact.outcome), fact.outcome == "done", kernel::json_text(fact.outcome == "done" ? std::string{} : fact.text), window, seconds(on))});
+        if (state.done.size() > State::kKept) state.done.pop_front();
+    }
+    // A moment for each thing done; what follows another within a quarter of a second, as a hand's way does, is one with it.
+    if (state.moments.empty() || state.moments.back().version != facts.version) {
+        const bool goes_on = !state.moments.empty() && state.done.size() == before && on - state.moments.back().at < std::chrono::milliseconds{250};
+        if (goes_on && state.moments.size() > 1) state.moments.pop_back();
+        state.moments.push_back({facts.version, state.done.empty() ? 0 : state.done.back().number, on, json(facts)});
+        if (state.moments.size() > State::kKept) state.moments.pop_front();
+    }
     return tells();
 }
 

@@ -7,7 +7,7 @@ import meng.agent.control;
 
 // The catalog's prose, after its mark (mlibs.apart): what an agent asks for, not read as the program starts.
 namespace odesk::desktop_catalog::carried {
-inline constexpr char words_block[] = "\0" "omui.apart\0" "data\0" "1470\0" "" R"words(a `version` an answer gavea `version` an answer gaveseconds, at most 60 (30 when not said)a word or severalonly this window's place[x, y, width, height] of the screen, logical pixelsits number, as `desktop.windows` gives itits number, as `desktop.windows` gives itits number, as `desktop.windows` gives it1 to 9; 0: free upon the planeits number, as `desktop.windows` gives it[x, y, width, height] of the screen, logical pixelsits number, as `desktop.windows` gives itmaximized, fullscreen, put_away or placed1 to 9[x, y, zoom]: the plane's point in the top left corner, and how large it is drawnits numberwhat it is called`tile`: side by side; `stack`: one upon another, each where it is putits number (`run` of a window)what it is needed for, in a few words the person can readthe question, whole: they may see nothing elsetwo to five short answers, the one you advise lastwhat depends on itseconds, at most 3600 (600 when not said)each one of {"point": [x, y]}, {"press": "left", "times": 1}, {"key": "Ctrl+S"}, {"text": "…"}; places in logical pixels of the window where `window` is given, else of the screenthe window the places are in; it is typed to firstdesktop.state lists the programs, the workspaces and the windows, each with its place; the one with `focused` is typed to.desktop.find a window by words of its title or program, then desktop.focus it.desktop.move each into the same workspace, whose rule `tile` puts them side by side, then desktop.show it.)words";
+inline constexpr char words_block[] = "\0" "omui.apart\0" "data\0" "1580\0" "" R"words(a `version` an answer gavea `version` an answer gaveseconds, at most 60 (30 when not said)those after this numberat most so many, up to 200 (50 when not said)of a moment that is kepta word or severalonly this window's place[x, y, width, height] of the screen, logical pixelsits number, as `desktop.windows` gives itits number, as `desktop.windows` gives itits number, as `desktop.windows` gives it1 to 9; 0: free upon the planeits number, as `desktop.windows` gives it[x, y, width, height] of the screen, logical pixelsits number, as `desktop.windows` gives itmaximized, fullscreen, put_away or placed1 to 9[x, y, zoom]: the plane's point in the top left corner, and how large it is drawnits numberwhat it is called`tile`: side by side; `stack`: one upon another, each where it is putwhether it is darkits number (`run` of a window)what it is needed for, in a few words the person can readthe question, whole: they may see nothing elsetwo to five short answers, the one you advise lastwhat depends on itseconds, at most 3600 (600 when not said)each one of {"point": [x, y]}, {"press": "left", "times": 1}, {"key": "Ctrl+S"}, {"text": "…"}; places in logical pixels of the window where `window` is given, else of the screenthe window the places are in; it is typed to firstdesktop.state lists the programs, the workspaces and the windows, each with its place; the one with `focused` is typed to.desktop.find a window by words of its title or program, then desktop.focus it.desktop.move each into the same workspace, whose rule `tile` puts them side by side, then desktop.show it.)words";
 inline constexpr const char* words = words_block + 22;
 }  // namespace odesk::desktop_catalog::carried
 
@@ -20,57 +20,67 @@ inline constexpr std::array<meng::agent::control::Parameter, 2> parameters_deskt
     {"since", "integer", std::string_view{carried::words + 26, 26}, false},
     {"most", "number", std::string_view{carried::words + 52, 38}, true},
 }};
+inline constexpr std::array<meng::agent::control::Parameter, 2> parameters_desktop_log{{
+    {"since", "integer", std::string_view{carried::words + 90, 23}, true},
+    {"most", "integer", std::string_view{carried::words + 113, 45}, true},
+}};
+inline constexpr std::array<meng::agent::control::Parameter, 1> parameters_desktop_past{{
+    {"version", "integer", std::string_view{carried::words + 158, 24}, true},
+}};
 inline constexpr std::array<meng::agent::control::Parameter, 1> parameters_desktop_find{{
-    {"words", "string", std::string_view{carried::words + 90, 17}, false},
+    {"words", "string", std::string_view{carried::words + 182, 17}, false},
 }};
 inline constexpr std::array<meng::agent::control::Parameter, 2> parameters_desktop_picture{{
-    {"window", "integer", std::string_view{carried::words + 107, 24}, true},
-    {"region", "json", std::string_view{carried::words + 131, 51}, true},
+    {"window", "integer", std::string_view{carried::words + 199, 24}, true},
+    {"region", "json", std::string_view{carried::words + 223, 51}, true},
 }};
 inline constexpr std::array<meng::agent::control::Parameter, 1> parameters_desktop_focus{{
-    {"window", "integer", std::string_view{carried::words + 182, 41}, false},
+    {"window", "integer", std::string_view{carried::words + 274, 41}, false},
 }};
 inline constexpr std::array<meng::agent::control::Parameter, 1> parameters_desktop_close{{
-    {"window", "integer", std::string_view{carried::words + 223, 41}, false},
+    {"window", "integer", std::string_view{carried::words + 315, 41}, false},
 }};
 inline constexpr std::array<meng::agent::control::Parameter, 2> parameters_desktop_move{{
-    {"window", "integer", std::string_view{carried::words + 264, 41}, false},
-    {"workspace", "integer", std::string_view{carried::words + 305, 30}, false},
+    {"window", "integer", std::string_view{carried::words + 356, 41}, false},
+    {"workspace", "integer", std::string_view{carried::words + 397, 30}, false},
 }};
 inline constexpr std::array<meng::agent::control::Parameter, 2> parameters_desktop_place{{
-    {"window", "integer", std::string_view{carried::words + 335, 41}, false},
-    {"at", "json", std::string_view{carried::words + 376, 51}, false},
+    {"window", "integer", std::string_view{carried::words + 427, 41}, false},
+    {"at", "json", std::string_view{carried::words + 468, 51}, false},
 }};
 inline constexpr std::array<meng::agent::control::Parameter, 2> parameters_desktop_stand{{
-    {"window", "integer", std::string_view{carried::words + 427, 41}, false},
-    {"as", "string", std::string_view{carried::words + 468, 41}, false},
+    {"window", "integer", std::string_view{carried::words + 519, 41}, false},
+    {"as", "string", std::string_view{carried::words + 560, 41}, false},
 }};
 inline constexpr std::array<meng::agent::control::Parameter, 1> parameters_desktop_show{{
-    {"workspace", "integer", std::string_view{carried::words + 509, 6}, false},
+    {"workspace", "integer", std::string_view{carried::words + 601, 6}, false},
 }};
 inline constexpr std::array<meng::agent::control::Parameter, 1> parameters_desktop_overview{{
-    {"camera", "json", std::string_view{carried::words + 515, 81}, true},
+    {"camera", "json", std::string_view{carried::words + 607, 81}, true},
 }};
 inline constexpr std::array<meng::agent::control::Parameter, 3> parameters_desktop_workspace{{
-    {"workspace", "integer", std::string_view{carried::words + 596, 10}, false},
-    {"name", "string", std::string_view{carried::words + 606, 17}, true},
-    {"rule", "string", std::string_view{carried::words + 623, 69}, true},
+    {"workspace", "integer", std::string_view{carried::words + 688, 10}, false},
+    {"name", "string", std::string_view{carried::words + 698, 17}, true},
+    {"rule", "string", std::string_view{carried::words + 715, 69}, true},
+}};
+inline constexpr std::array<meng::agent::control::Parameter, 1> parameters_desktop_appearance{{
+    {"dark", "bool", std::string_view{carried::words + 784, 18}, false},
 }};
 inline constexpr std::array<meng::agent::control::Parameter, 1> parameters_desktop_dismiss{{
-    {"program", "integer", std::string_view{carried::words + 692, 30}, false},
+    {"program", "integer", std::string_view{carried::words + 802, 30}, false},
 }};
 inline constexpr std::array<meng::agent::control::Parameter, 1> parameters_desktop_pointed{{
-    {"why", "string", std::string_view{carried::words + 722, 57}, false},
+    {"why", "string", std::string_view{carried::words + 832, 57}, false},
 }};
 inline constexpr std::array<meng::agent::control::Parameter, 4> parameters_desktop_ask{{
-    {"text", "string", std::string_view{carried::words + 779, 46}, false},
-    {"choices", "json", std::string_view{carried::words + 825, 50}, false},
-    {"why", "string", std::string_view{carried::words + 875, 18}, true},
-    {"most", "number", std::string_view{carried::words + 893, 41}, true},
+    {"text", "string", std::string_view{carried::words + 889, 46}, false},
+    {"choices", "json", std::string_view{carried::words + 935, 50}, false},
+    {"why", "string", std::string_view{carried::words + 985, 18}, true},
+    {"most", "number", std::string_view{carried::words + 1003, 41}, true},
 }};
 inline constexpr std::array<meng::agent::control::Parameter, 2> parameters_desktop_input{{
-    {"does", "json", std::string_view{carried::words + 934, 180}, false},
-    {"window", "integer", std::string_view{carried::words + 1114, 50}, true},
+    {"does", "json", std::string_view{carried::words + 1044, 180}, false},
+    {"window", "integer", std::string_view{carried::words + 1224, 50}, true},
 }};
 inline constexpr std::array<std::string_view, 2> examples_desktop_state{{
     "{\"op\":\"desktop.state\"}",
@@ -78,6 +88,14 @@ inline constexpr std::array<std::string_view, 2> examples_desktop_state{{
 }};
 inline constexpr std::array<std::string_view, 1> examples_desktop_wait{{
     "{\"op\":\"desktop.wait\",\"since\":41,\"most\":5}",
+}};
+inline constexpr std::array<std::string_view, 2> examples_desktop_log{{
+    "{\"op\":\"desktop.log\"}",
+    "{\"op\":\"desktop.log\",\"since\":12,\"most\":10}",
+}};
+inline constexpr std::array<std::string_view, 2> examples_desktop_past{{
+    "{\"op\":\"desktop.past\"}",
+    "{\"op\":\"desktop.past\",\"version\":12}",
 }};
 inline constexpr std::array<std::string_view, 1> examples_desktop_find{{
     "{\"op\":\"desktop.find\",\"words\":\"letter\"}",
@@ -109,6 +127,9 @@ inline constexpr std::array<std::string_view, 1> examples_desktop_overview{{
 inline constexpr std::array<std::string_view, 1> examples_desktop_workspace{{
     "{\"op\":\"desktop.workspace\",\"workspace\":2,\"name\":\"letters\",\"rule\":\"stack\"}",
 }};
+inline constexpr std::array<std::string_view, 1> examples_desktop_appearance{{
+    "{\"op\":\"desktop.appearance\",\"dark\":true}",
+}};
 inline constexpr std::array<std::string_view, 1> examples_desktop_dismiss{{
     "{\"op\":\"desktop.dismiss\",\"program\":3}",
 }};
@@ -132,9 +153,11 @@ inline constexpr std::array<meng::agent::control::Way, 1> next_desktop_close{{
 }};
 
 // A desktop: programs show their windows upon one plane, in workspaces that arrange them or free beside these. `desktop.state` tells everything there is, without a picture; its `version` is another whenever anything is, and `since` answers only what changed. A window is known by its number, a workspace by its own. What a window shows is asked of its program; `desktop.picture` is for what only looking tells.
-inline constexpr std::array<meng::agent::control::CatalogEntry, 18> catalog{{
-    {{"desktop.state", openas::Effect::read, false}, "Everything on the desktop: the view, what is in `front`, the `current` workspace, the workspaces, the windows (number, title, program, workspace, place, how it stands), the programs and on whose behalf each runs, whether agents are `stopped`, how many questions are `waiting`, and `log`, the last request on record (`log` lists them). With `since`, whether anything is other than at that version, and nothing more where it is not", parameters_desktop_state, "json", meng::agent::control::Cost::instant, "", false, false, false, examples_desktop_state},
+inline constexpr std::array<meng::agent::control::CatalogEntry, 21> catalog{{
+    {{"desktop.state", openas::Effect::read, false}, "Everything on the desktop: the view, what is in `front`, the `current` workspace, the workspaces, the windows (number, title, program, workspace, place, how it stands), the programs and on whose behalf each runs, whether it is `dark`, whether agents are `stopped`, how many questions are `waiting`, and `log`, the last request on record (`log` lists them). With `since`, whether anything is other than at that version, and nothing more where it is not", parameters_desktop_state, "json", meng::agent::control::Cost::instant, "", false, false, false, examples_desktop_state},
     {{"desktop.wait", openas::Effect::read, false}, "Answers as soon as anything is other than at `since`, with everything there is as desktop.state gives it; after `most` seconds in which nothing was, with `same`", parameters_desktop_wait, "json", meng::agent::control::Cost::bounded, "", false, false, false, examples_desktop_wait},
+    {{"desktop.log", openas::Effect::read, false}, "What was done here lately, by whom, in words a person reads, the latest last: each with its number, when, how it ended and the window it was about. `log` gives the same requests as they came", parameters_desktop_log, "json", meng::agent::control::Cost::instant, "", false, false, false, examples_desktop_log},
+    {{"desktop.past", openas::Effect::read, false}, "The desktop as it was: the moments that are kept, the latest last, each with its `version`, when, and the number of the last thing done by then; or with `version`, everything there was at that moment, as desktop.state gives it. The latest three hundred are kept, while the desktop runs", parameters_desktop_past, "json", meng::agent::control::Cost::instant, "", false, false, false, examples_desktop_past},
     {{"desktop.find", openas::Effect::read, false}, "The windows whose title or program has these words, the best first", parameters_desktop_find, "json", meng::agent::control::Cost::instant, "", false, false, false, examples_desktop_find},
     {{"desktop.picture", openas::Effect::read, false}, "What a person sees now, as a PNG (base64): the whole desktop, a window, or a rectangle of the screen", parameters_desktop_picture, "json", meng::agent::control::Cost::bounded, "", false, false, false, examples_desktop_picture},
     {{"desktop.focus", openas::Effect::reversible, false}, "A window is typed to; its workspace is shown, and it comes back where it was put away", parameters_desktop_focus, "json", meng::agent::control::Cost::instant, "the answer's `undo`: desktop.focus of the one before", false, false, false, examples_desktop_focus},
@@ -145,6 +168,7 @@ inline constexpr std::array<meng::agent::control::CatalogEntry, 18> catalog{{
     {{"desktop.show", openas::Effect::reversible, false}, "A workspace fills the screen; made where there is none of this number", parameters_desktop_show, "json", meng::agent::control::Cost::instant, "the answer's `undo`: what was shown before", false, false, false, examples_desktop_show},
     {{"desktop.overview", openas::Effect::reversible, false}, "The whole plane with every workspace and free window on it, as far off as it needs; or with `camera`, a part of it as near as said", parameters_desktop_overview, "json", meng::agent::control::Cost::instant, "the answer's `undo`: what was shown before", false, false, false, examples_desktop_overview},
     {{"desktop.workspace", openas::Effect::reversible, false}, "A workspace's name and the rule that arranges its windows", parameters_desktop_workspace, "json", meng::agent::control::Cost::instant, "the answer's `undo`: its name and rule before", false, false, false, examples_desktop_workspace},
+    {{"desktop.appearance", openas::Effect::reversible, false}, "The desktop light or dark, as the person likes it", parameters_desktop_appearance, "json", meng::agent::control::Cost::instant, "the answer's `undo`: as it was", false, false, false, examples_desktop_appearance},
     {{"desktop.dismiss", openas::Effect::irreversible, false}, "A program is shown no longer: its windows go, and it is told that nothing shows them. For one that does not answer; `desktop.close` asks first", parameters_desktop_dismiss, "json", meng::agent::control::Cost::instant, "none: a program that was let go comes in again by itself", false, false, false, examples_desktop_dismiss},
     {{"desktop.pointed", openas::Effect::read, false}, "What the person points at and is typing to now, where their own hand put the pointer: the window, the place in it, the surface. For an agent that administers the desktop or owns it, when it needs to know which one was meant; each time is on record, and the person sees that it was read", parameters_desktop_pointed, "json", meng::agent::control::Cost::instant, "", false, false, false, examples_desktop_pointed},
     {{"desktop.ask", openas::Effect::read, false}, "A question to the person, shown by the desktop itself with its choices; answers when they have chosen, with `choice` (from 0) and its `text`, or with `unanswered` after `most` seconds. For what only the person can decide; meanwhile ask over another connection, or go on", parameters_desktop_ask, "json", meng::agent::control::Cost::bounded, "", false, false, false, examples_desktop_ask},
@@ -166,9 +190,9 @@ inline constexpr std::array<std::string_view, 3> steps_side_by_side{{
     "{\"op\":\"desktop.show\",\"workspace\":3}",
 }};
 inline constexpr std::array<meng::agent::control::Task, 3> guide_tasks{{
-    {"look-around", "What is on the desktop, and in front", steps_look_around, std::string_view{carried::words + 1164, 122}},
-    {"bring-forward", "Show somebody a window: its workspace comes up and it is typed to", steps_bring_forward, std::string_view{carried::words + 1286, 78}},
-    {"side-by-side", "Two windows beside each other in a workspace of their own", steps_side_by_side, std::string_view{carried::words + 1364, 106}},
+    {"look-around", "What is on the desktop, and in front", steps_look_around, std::string_view{carried::words + 1274, 122}},
+    {"bring-forward", "Show somebody a window: its workspace comes up and it is typed to", steps_bring_forward, std::string_view{carried::words + 1396, 78}},
+    {"side-by-side", "Two windows beside each other in a workspace of their own", steps_side_by_side, std::string_view{carried::words + 1474, 106}},
 }};
 inline constexpr meng::agent::control::Guide guide{"A desktop: programs show their windows upon one plane, in workspaces that arrange them or free beside these. `desktop.state` tells everything there is, without a picture; its `version` is another whenever anything is, and `since` answers only what changed. A window is known by its number, a workspace by its own. What a window shows is asked of its program; `desktop.picture` is for what only looking tells.", guide_tasks};
 }  // namespace odesk::desktop_catalog
@@ -176,18 +200,24 @@ inline constexpr meng::agent::control::Guide guide{"A desktop: programs show the
 // The listing (desktop.ops.json), as written beside this file, after its mark (mlibs.apart: data a page
 // carries apart until it is first read — a reader asks for it through mlibs::apart::present).
 namespace odesk::desktop_catalog::carried {
-inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "13447\0" "" R"listing({
+inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "15366\0" "" R"listing({
   "kind": "omui.ops",
   "version": 2,
   "product": "desktop",
   "doc": "A desktop: programs show their windows upon one plane, in workspaces that arrange them or free beside these. `desktop.state` tells everything there is, without a picture; its `version` is another whenever anything is, and `since` answers only what changed. A window is known by its number, a workspace by its own. What a window shows is asked of its program; `desktop.picture` is for what only looking tells.",
   "tools": [
-    {"name": "desktop.state", "description": "Everything on the desktop: the view, what is in `front`, the `current` workspace, the workspaces, the windows (number, title, program, workspace, place, how it stands), the programs and on whose behalf each runs, whether agents are `stopped`, how many questions are `waiting`, and `log`, the last request on record (`log` lists them). With `since`, whether anything is other than at that version, and nothing more where it is not", "effect": "read", "person": false, "delegated": false, "cost": "instant", "undo": "", "undoable": false, "cancellable": false, "result": "json",
+    {"name": "desktop.state", "description": "Everything on the desktop: the view, what is in `front`, the `current` workspace, the workspaces, the windows (number, title, program, workspace, place, how it stands), the programs and on whose behalf each runs, whether it is `dark`, whether agents are `stopped`, how many questions are `waiting`, and `log`, the last request on record (`log` lists them). With `since`, whether anything is other than at that version, and nothing more where it is not", "effect": "read", "person": false, "delegated": false, "cost": "instant", "undo": "", "undoable": false, "cancellable": false, "result": "json",
      "examples": [{"op":"desktop.state"}, {"op":"desktop.state","since":41}],
      "inputSchema": {"type": "object", "properties": {"since": {"type": "integer", "description": "a `version` an answer gave"}}, "required": []}},
     {"name": "desktop.wait", "description": "Answers as soon as anything is other than at `since`, with everything there is as desktop.state gives it; after `most` seconds in which nothing was, with `same`", "effect": "read", "person": false, "delegated": false, "cost": "bounded", "undo": "", "undoable": false, "cancellable": false, "result": "json",
      "examples": [{"op":"desktop.wait","since":41,"most":5}],
      "inputSchema": {"type": "object", "properties": {"since": {"type": "integer", "description": "a `version` an answer gave"}, "most": {"type": "number", "description": "seconds, at most 60 (30 when not said)"}}, "required": ["since"]}},
+    {"name": "desktop.log", "description": "What was done here lately, by whom, in words a person reads, the latest last: each with its number, when, how it ended and the window it was about. `log` gives the same requests as they came", "effect": "read", "person": false, "delegated": false, "cost": "instant", "undo": "", "undoable": false, "cancellable": false, "result": "json",
+     "examples": [{"op":"desktop.log"}, {"op":"desktop.log","since":12,"most":10}],
+     "inputSchema": {"type": "object", "properties": {"since": {"type": "integer", "description": "those after this number"}, "most": {"type": "integer", "description": "at most so many, up to 200 (50 when not said)"}}, "required": []}},
+    {"name": "desktop.past", "description": "The desktop as it was: the moments that are kept, the latest last, each with its `version`, when, and the number of the last thing done by then; or with `version`, everything there was at that moment, as desktop.state gives it. The latest three hundred are kept, while the desktop runs", "effect": "read", "person": false, "delegated": false, "cost": "instant", "undo": "", "undoable": false, "cancellable": false, "result": "json",
+     "examples": [{"op":"desktop.past"}, {"op":"desktop.past","version":12}],
+     "inputSchema": {"type": "object", "properties": {"version": {"type": "integer", "description": "of a moment that is kept"}}, "required": []}},
     {"name": "desktop.find", "description": "The windows whose title or program has these words, the best first", "effect": "read", "person": false, "delegated": false, "cost": "instant", "undo": "", "undoable": false, "cancellable": false, "result": "json",
      "examples": [{"op":"desktop.find","words":"letter"}],
      "inputSchema": {"type": "object", "properties": {"words": {"type": "string", "description": "a word or several"}}, "required": ["words"]}},
@@ -219,6 +249,9 @@ inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "13447\0" "" R"li
     {"name": "desktop.workspace", "description": "A workspace's name and the rule that arranges its windows", "effect": "reversible", "person": false, "delegated": false, "cost": "instant", "undo": "the answer's `undo`: its name and rule before", "undoable": false, "cancellable": false, "result": "json",
      "examples": [{"op":"desktop.workspace","workspace":2,"name":"letters","rule":"stack"}],
      "inputSchema": {"type": "object", "properties": {"workspace": {"type": "integer", "description": "its number"}, "name": {"type": "string", "description": "what it is called"}, "rule": {"type": "string", "description": "`tile`: side by side; `stack`: one upon another, each where it is put"}}, "required": ["workspace"]}},
+    {"name": "desktop.appearance", "description": "The desktop light or dark, as the person likes it", "effect": "reversible", "person": false, "delegated": false, "cost": "instant", "undo": "the answer's `undo`: as it was", "undoable": false, "cancellable": false, "result": "json",
+     "examples": [{"op":"desktop.appearance","dark":true}],
+     "inputSchema": {"type": "object", "properties": {"dark": {"type": "boolean", "description": "whether it is dark"}}, "required": ["dark"]}},
     {"name": "desktop.dismiss", "description": "A program is shown no longer: its windows go, and it is told that nothing shows them. For one that does not answer; `desktop.close` asks first", "effect": "irreversible", "person": false, "delegated": false, "cost": "instant", "undo": "none: a program that was let go comes in again by itself", "undoable": false, "cancellable": false, "result": "json",
      "examples": [{"op":"desktop.dismiss","program":3}],
      "inputSchema": {"type": "object", "properties": {"program": {"type": "integer", "description": "its number (`run` of a window)"}}, "required": ["program"]}},
@@ -258,5 +291,5 @@ inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "13447\0" "" R"li
 }  // namespace odesk::desktop_catalog::carried
 
 export namespace odesk::desktop_catalog {
-inline constexpr std::string_view listing{carried::listing + 23, 13447};
+inline constexpr std::string_view listing{carried::listing + 23, 15366};
 }  // namespace odesk::desktop_catalog

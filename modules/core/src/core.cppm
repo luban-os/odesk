@@ -24,6 +24,7 @@ struct Run {
     std::string name;                                 // of the program or of its run
     std::string actor;                                // on whose behalf, as openas writes one; empty: the person at the desktop
     std::string confined;                             // the name of where it runs, for one that is held to opensal §5.3
+    std::string role;                                 // what that one is to this desktop ("admin"), where whoever starts it says
     // It is the desktop's own interface: of its windows the one titled `ground` lies beneath every program's, and the one
     // titled `over` above them, both as large as the screen; where they are clear, what lies beneath is seen and pointed at.
     bool        shell { false };
@@ -71,6 +72,7 @@ struct Facts {
     layout::Camera         camera;
     layout::Size           screen;                    // logical pixels
     layout::Rect           trusted;                   // what the desktop keeps of it for what it says itself: nobody else draws there
+    bool                   dark { false };            // how the person has it: light letters upon dark
     bool                   stopped { false };         // the agents are, by the person
     std::size_t            waiting { 0 };             // questions that wait for them
     std::uint64_t          log { 0 };                 // the last that was put on record (`Desktop::logged`)
@@ -182,6 +184,7 @@ public:
     bool show_all();                                  // the whole plane, as far off as everything upon it needs
     bool look(const layout::Camera& camera);
     bool rename(int workspace, std::string name);
+    bool dark(bool on);                               // what draws the interface goes by it; the core's own words do at once
     bool rule(int workspace, layout::Rule rule);
 
     // By its interface (`Run::shell`), while it is there: where windows are drawn now, all that are not where the facts of

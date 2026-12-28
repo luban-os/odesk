@@ -40,7 +40,7 @@ export default defineOps({
     {
       name: "desktop.state",
       effect: "read",
-      summary: "Everything on the desktop: the view, what is in `front`, the `current` workspace, the workspaces, the windows (number, title, program, workspace, place, how it stands), the programs and on whose behalf each runs, whether agents are `stopped`, how many questions are `waiting`, and `log`, the last request on record (`log` lists them). With `since`, whether anything is other than at that version, and nothing more where it is not",
+      summary: "Everything on the desktop: the view, what is in `front`, the `current` workspace, the workspaces, the windows (number, title, program, workspace, place, how it stands), the programs and on whose behalf each runs, whether it is `dark`, whether agents are `stopped`, how many questions are `waiting`, and `log`, the last request on record (`log` lists them). With `since`, whether anything is other than at that version, and nothing more where it is not",
       params: [{ name: "since", type: "integer", doc: "a `version` an answer gave", optional: true }],
       result: "json",
       cost: "instant",
@@ -57,6 +57,27 @@ export default defineOps({
       result: "json",
       cost: "bounded",
       examples: [{ op: "desktop.wait", since: 41, most: 5 }],
+    },
+    {
+      name: "desktop.log",
+      effect: "read",
+      summary: "What was done here lately, by whom, in words a person reads, the latest last: each with its number, when, how it ended and the window it was about. `log` gives the same requests as they came",
+      params: [
+        { name: "since", type: "integer", doc: "those after this number", optional: true },
+        { name: "most", type: "integer", doc: "at most so many, up to 200 (50 when not said)", optional: true },
+      ],
+      result: "json",
+      cost: "instant",
+      examples: [{ op: "desktop.log" }, { op: "desktop.log", since: 12, most: 10 }],
+    },
+    {
+      name: "desktop.past",
+      effect: "read",
+      summary: "The desktop as it was: the moments that are kept, the latest last, each with its `version`, when, and the number of the last thing done by then; or with `version`, everything there was at that moment, as desktop.state gives it. The latest three hundred are kept, while the desktop runs",
+      params: [{ name: "version", type: "integer", doc: "of a moment that is kept", optional: true }],
+      result: "json",
+      cost: "instant",
+      examples: [{ op: "desktop.past" }, { op: "desktop.past", version: 12 }],
     },
     {
       name: "desktop.find",
@@ -163,6 +184,16 @@ export default defineOps({
       cost: "instant",
       undo: "the answer's `undo`: its name and rule before",
       examples: [{ op: "desktop.workspace", workspace: 2, name: "letters", rule: "stack" }],
+    },
+    {
+      name: "desktop.appearance",
+      effect: "reversible",
+      summary: "The desktop light or dark, as the person likes it",
+      params: [{ name: "dark", type: "bool", doc: "whether it is dark" }],
+      result: "json",
+      cost: "instant",
+      undo: "the answer's `undo`: as it was",
+      examples: [{ op: "desktop.appearance", dark: true }],
     },
     {
       name: "desktop.dismiss",

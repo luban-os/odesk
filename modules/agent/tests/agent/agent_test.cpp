@@ -225,6 +225,18 @@ UTest Agent__ThePersonIsAskedAndStopsThem{"Agent.ThePersonIsAskedAndStopsThem", 
     expect(table.ask({{"op", "desktop.close"}, {"window", window}, {"approval", 1}})["exit"] == 0);
     expect(sooner([&] { return letter.told(&Program::asked); }));
 
+    // What was done is there to be read in words, and the desktop as it was.
+    oversight.look();
+    expect(table.ask({{"op", "desktop.log"}})["log"].dump().contains("Close the window “Letter”"));
+    const auto before = table.ask({{"op", "desktop.past"}})["moments"];
+    expect(fatal(before.is_array() && !before.empty()));
+    table.desktop->rename(1, "letters");
+    oversight.look();
+    const auto moments = table.ask({{"op", "desktop.past"}})["moments"];
+    expect(moments.size() == before.size() + 1 || moments.back()["version"] != before.back()["version"]);
+    expect(table.ask({{"op", "desktop.past"}, {"version", moments.back()["version"]}})["workspaces"].dump().contains("letters"));
+    expect(table.ask({{"op", "desktop.past"}, {"version", 999999}})["exit"] != 0);
+
     // An owner proposes, and stops them all without being asked about it.
     as("cy", Role::owner);
     expect(table.ask({{"op", "desktop.state"}})["exit"] == 0);

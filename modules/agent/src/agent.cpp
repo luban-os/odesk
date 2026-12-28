@@ -47,16 +47,18 @@ std::string json(const Facts& facts, const Window& w) {
     return out + "}";
 }
 
+}  // namespace
+
 std::string json(const Facts& facts) {
     // What a person has in front of them, by name: the workspace, and the window that is typed to.
     const auto        current = std::ranges::find(facts.workspaces, true, &Facts::Workspace::current);
     const auto        front = std::ranges::find(facts.windows, true, &Window::focused);
     const auto* const program = front == facts.windows.end() ? nullptr : program_of(facts, front->run);
-    return std::format(R"({{"version":{},"view":"{}","screen":[{},{}],"camera":[{},{},{}],"current":{},"front":{},"trusted":{},"stopped":{},"waiting":{},"log":{},"workspaces":{},"windows":{},"programs":{},"places":{}}})", facts.version, facts.view, number(facts.screen.width), number(facts.screen.height), number(facts.camera.at.x),
+    return std::format(R"({{"version":{},"view":"{}","screen":[{},{}],"camera":[{},{},{}],"current":{},"front":{},"trusted":{},"dark":{},"stopped":{},"waiting":{},"log":{},"workspaces":{},"windows":{},"programs":{},"places":{}}})", facts.version, facts.view, number(facts.screen.width), number(facts.screen.height), number(facts.camera.at.x),
                        number(facts.camera.at.y), number(facts.camera.zoom), current == facts.workspaces.end() ? 0 : current->id,
                        front == facts.windows.end() ? R"({"window":0,"title":"","program":""})"
                                                     : std::format(R"({{"window":{},"title":{},"program":{}}})", front->id, json_text(front->title), json_text(program ? program->name : "")),
-                       rect(facts.trusted), facts.stopped, facts.waiting, facts.log,
+                       rect(facts.trusted), facts.dark, facts.stopped, facts.waiting, facts.log,
                        listed(facts.workspaces, [](const Facts::Workspace& w) {
                            return std::format(R"({{"workspace":{},"name":{},"rule":"{}","windows":{},"at":{},"current":{}}})", w.id, json_text(w.name), w.rule, w.windows, rect(w.at), w.current);
                        }),
@@ -64,8 +66,10 @@ std::string json(const Facts& facts) {
                        listed(facts.programs, [](const Facts::Program& p) {
                            return std::format(R"({{"run":{},"name":{},"actor":{},"confined":{}}})", p.run, json_text(p.name), json_text(p.actor), json_text(p.confined));
                        }),
-                       listed(facts.places, [](const Facts::Place& p) { return std::format(R"({{"name":{},"path":{},"actor":{}}})", json_text(p.run.name), json_text(p.path), json_text(p.run.actor)); }));
+                       listed(facts.places, [](const Facts::Place& p) { return std::format(R"({{"name":{},"path":{},"actor":{},"role":{}}})", json_text(p.run.name), json_text(p.path), json_text(p.run.actor), json_text(p.run.role)); }));
 }
+
+namespace {
 
 std::string base64(std::span<const std::byte> bytes) {
     constexpr std::string_view kDigits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -176,6 +180,16 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
         waits_.push_back({facts.version, std::chrono::steady_clock::now() + std::chrono::microseconds{std::llround(most * 1e6)}, answer.later()});
         return;
     }
+    if (operation == "desktop.log" || operation == "desktop.past") {
+        if (!oversight_) return answer.fail(openas::error_code::not_found, "nothing is kept here of what was");
+        if (operation == "desktop.log") answer.data(oversight_->log(static_cast<std::uint64_t>(std::max<std::int64_t>(0, request["since"].integer().value_or(0))), static_cast<std::size_t>(std::clamp<std::int64_t>(request["most"].integer().value_or(50), 1, 200))));
+        else if (const auto version = request["version"].integer()) {
+            const auto then = oversight_->past(static_cast<std::uint64_t>(std::max<std::int64_t>(0, *version)));
+            if (!then) return answer.fail(openas::error_code::not_found, std::format("no moment of version {} is kept", *version), openas::exit_code::failed, R"([{"why":"those that are","request":{"op":"desktop.past"}}])");
+            answer.data(*then);
+        } else answer.data(oversight_->past());
+        return answer.result();
+    }
     if (operation == "desktop.find") {
         const auto wanted = plain(request["words"].text().value_or(""));
         std::vector<std::pair<int, const Window*>> all;
@@ -262,6 +276,12 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
         if (name) desktop_.rename(was->id, std::string(*name));
         if (known) desktop_.rule(was->id, *known);
         return done(std::format("workspace/{}", was->id), "", "", std::format(R"({{"op":"desktop.workspace","workspace":{},"name":{},"rule":"{}"}})", was->id, json_text(was->name), was->rule));
+    }
+    if (operation == "desktop.appearance") {
+        const auto dark = request["dark"].boolean();
+        if (!dark) return wrong("`dark` is true or false");
+        desktop_.dark(*dark);
+        return done("", "dark", *dark ? "true" : "false", std::format(R"({{"op":"desktop.appearance","dark":{}}})", facts.dark));
     }
     if (operation == "desktop.dismiss") {
         const auto run = request["program"].integer().value_or(0);

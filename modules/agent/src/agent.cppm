@@ -61,6 +61,10 @@ public:
     void saw(const openas::Actor& actor, std::string_view why);
     void stop(bool stops, std::string_view by);
     bool stopped() const;
+    // What was done, in words; the moments that are kept, or one of them: the answers of `desktop.log` and `desktop.past`.
+    std::string log(std::uint64_t since, std::size_t most) const;
+    std::string past() const;
+    std::optional<std::string> past(std::uint64_t version) const;
     // What a person answered is passed on, and what is asked now is shown: called where `Desktop::turn` is, and by the time
     // it says.
     std::optional<std::chrono::steady_clock::time_point> look();
@@ -71,9 +75,14 @@ private:
     std::unique_ptr<State> state_;
 };
 
+// Everything there is, as `desktop.state` answers it.
+std::string json(const Facts& facts);
+
 // The desktop's words (words.cpp): those the core says by itself; an agent's request as a question a person decides by; that
 // an agent looked.
 const Phrases& phrases_in(std::string_view locale);
+// What a request does, by the names of what it is about; none where there are no words for it.
+std::optional<std::string> words_of(std::string_view operation, std::string_view request, const Facts& facts, std::string_view locale);
 Question       question_of(const meng::agent::Approval& asked, const Facts& facts, std::string_view locale);
 std::string    words_of_look(std::string_view who, std::string_view why, std::string_view locale);
 

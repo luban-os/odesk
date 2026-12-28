@@ -738,9 +738,9 @@ struct Desktop::State {
     std::uint64_t                         logged { 0 };
     std::int32_t                          person_x { 0 }, person_y { 0 };  // where a person's own device put the pointer last
     static Rect rect_of(const trusted::Panel& panel) { return {panel.at.x, panel.at.y, panel.at.width, panel.at.height}; }
-    static bool dark(std::uint32_t colour) { return (colour >> 16 & 255) * 3 + (colour >> 8 & 255) * 6 + (colour & 255) < 1280; }
+    bool                                  dark_ { false };
     void tells_again() {
-        const trusted::Look look{.dark = dark(options.style.space), .phrases = options.phrases, .writes = write_, .scale = scale(), .strip = kept.top > 0 ? kept.top : 30};
+        const trusted::Look look{.dark = dark_, .phrases = options.phrases, .writes = write_, .scale = scale(), .strip = kept.top > 0 ? kept.top : 30};
         const auto was = rect_of(strip);
         for (auto* const panel : {&strip, &card}) damage(rect_of(*panel));
         strip = trusted::strip(own_words, look), card = trusted::card(own_words, look);
@@ -1399,7 +1399,7 @@ std::uint64_t Desktop::version() const {
 Facts Desktop::facts() const {
     auto& state = *state_;
     const std::lock_guard held{state.mutex};
-    Facts out{.version = state.version, .view = std::string(openwx::name(state.plane.view())), .camera = state.plane.camera(), .screen = {}, .trusted = {}, .stopped = state.own_words.stopped, .waiting = state.own_words.questions.size(), .log = state.logged, .workspaces = {}, .windows = {}, .programs = {}, .places = {}};
+    Facts out{.version = state.version, .view = std::string(openwx::name(state.plane.view())), .camera = state.plane.camera(), .screen = {}, .trusted = {}, .dark = state.dark_, .stopped = state.own_words.stopped, .waiting = state.own_words.questions.size(), .log = state.logged, .workspaces = {}, .windows = {}, .programs = {}, .places = {}};
     for (const auto& each : state.listens) out.places.push_back({each->path, each->run});
     const auto screen = out.screen = state.size();
     if (!state.strip.pixels.empty()) out.trusted = state.logical(State::rect_of(state.strip));
@@ -1475,6 +1475,9 @@ bool Desktop::show_all() {
 }
 bool Desktop::look(const layout::Camera& camera) {
     return state_->does([&] { return state_->plane.look(camera), true; });
+}
+bool Desktop::dark(bool on) {
+    return state_->does([&] { return std::exchange(state_->dark_, on) != on && (state_->tells_again(), true); });
 }
 bool Desktop::rename(int workspace, std::string name) {
     return state_->does([&] { return state_->plane.workspace_info(workspace) && (state_->plane.rename(workspace, std::move(name)), true); });

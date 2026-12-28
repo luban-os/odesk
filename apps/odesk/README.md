@@ -13,8 +13,9 @@ odesk mcp --as=ada         # the same operations for an MCP client
 | Word of a desktop | |
 |---|---|
 | `--monitors` | a screen of the machine's own |
-| `--agent=NAME` | an agent works at it: a place its programs come in at (`OPENSAL=local:…`), and one it asks at |
+| `--agent=NAME[:ROLE]` | an agent works at it: a place its programs come in at (`OPENSAL=local:…`), and one it asks at; `ordinary`, `observer`, `admin` or `owner` |
 | `--level=…` | what agents may do unasked: `observe`, `propose`, `edit` (the default: what can be taken back), `open` |
+| `--interface=PROGRAM`, `--plain` | what draws the interface (`odesk-shell` beside this program), or nothing does |
 | `--rule=tile\|stack` | how a workspace arranges its windows |
 
 Keys: Super and 1 to 9 a workspace; Super+W the whole plane, and back; Super+F all of the screen; Super+Q asks a window to close; Super and an arrow the window that way; Alt+Tab the next.
