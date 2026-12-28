@@ -148,8 +148,11 @@ public:
     bool rename(int workspace, std::string name);
     bool rule(int workspace, layout::Rule rule);
 
-    // By its interface (`Run::shell`), while it is there: where windows are drawn now, all that are not where the facts say.
-    void present(std::span<const Presented> windows);
+    // By its interface (`Run::shell`), while it is there: where windows are drawn now, all that are not where the facts of
+    // `version` say; the others are there. From the first time on, a window that an operation puts elsewhere waits where it
+    // was until this is said of the facts that have it there, and a sixteenth of a second at the most: so the way there is
+    // the interface's to draw, and one that is slow or gone holds up nothing. What a hand holds goes with it at once.
+    void present(std::uint64_t version, std::span<const Presented> windows);
     void style(const Style& style);
 
     // A person's hand upon it, by a program: a check, or one that uses the desktop as a person does. Logical pixels.

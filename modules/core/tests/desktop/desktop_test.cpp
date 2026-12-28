@@ -461,10 +461,28 @@ UTest Desktop__AnInterfaceLiesBeneathAndAboveTheWindows{"Desktop.AnInterfaceLies
         presses(700, 20, shell, 2), presses(200, 300, notes, 1), presses(700, 600, shell, 1);
         // On its way a window is drawn, and pointed at, where its interface says; the facts are where it will be.
         const std::array way{odesk::Presented{id, {600, 400, 400, 326}, 0.5}};
-        one->desktop->present(way);
+        one->desktop->present(one->desktop->version(), way);
         shown(700, 600, 0xff80007f), shown(200, 300, 0xff0000ff);
         presses(700, 600, notes, 1);
         expect(one->desktop->facts().windows[0].at == Rect{100, 100, 400, 326});
+        const auto known = one->desktop->version();
+        one->desktop->present(known, way);
+        expect(one->desktop->version() == known) << "a step of the way is nothing new to know";
+        // Put elsewhere it stays where it is drawn until its interface says how it goes there …
+        one->desktop->present(known, {});
+        shown(200, 300, 0xffff0000);
+        expect(one->desktop->place(id, {600, 400, 400, 326}));
+        const auto after = one->desktop->facts();
+        expect(after.windows[0].at == Rect{600, 400, 400, 326});
+        const std::array begins{odesk::Presented{id, {100, 100, 400, 326}, 1}};
+        one->desktop->present(after.version, begins);
+        std::this_thread::sleep_for(std::chrono::milliseconds{120});
+        expect(colour(200, 300) == 0xffff0000 && colour(700, 600) == 0xff0000ff) << "on its way, for as long as that takes";
+        one->desktop->present(after.version, {});
+        shown(700, 600, 0xffff0000), shown(200, 300, 0xff0000ff);
+        // … and where it says nothing, it is there soon by itself.
+        expect(one->desktop->place(id, {100, 100, 400, 326}));
+        shown(200, 300, 0xffff0000), shown(700, 600, 0xff0000ff);
     }
     // It is gone: every window is where it is, upon the plain picture.
     shown(200, 300, 0xffff0000);

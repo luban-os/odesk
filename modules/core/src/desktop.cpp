@@ -124,6 +124,9 @@ struct Desktop::State {
     std::int32_t                            x { 0 }, y { 0 }, held_x { 0 }, held_y { 0 };
     std::optional<Hand>                     hand;
     std::vector<Presented>                  presented;                     // where the interface draws windows that are on their way
+    struct Waits { Presented at; std::uint64_t version { 0 }; std::chrono::steady_clock::time_point until; };
+    std::vector<Waits>                      waiting;                       // … and those it has not heard of yet: where they were
+    bool                                    draws_ways { false };          // it says so
     bool                                    pointing { false };            // there is a pointer: somebody has moved one
     std::vector<Event>                      told_at;                       // where it is, as the one beneath it was told last
 
@@ -418,10 +421,11 @@ struct Desktop::State {
             for (auto& s : p->shapes) {
                 if (s.window == 0) continue;
                 const auto it = std::ranges::find(placed, s.window, &layout::Placement::id);
+                if (it != placed.end() && it->visible) waits(s, it->rect);
                 if (it != placed.end()) s.place = it->rect;
                 // Where it is drawn now: where its interface says, while it is on its way.
-                const auto now = std::ranges::find(presented, s.window, &Presented::window);
-                const bool moves = now != presented.end();
+                const Presented* const now = drawn_at(s.window);
+                const bool moves = now != nullptr;
                 if (std::exchange(s.opacity, moves ? now->opacity : 1.0) != s.opacity) damage(s.around);
                 const bool there = moves ? now->opacity > 0 : it != placed.end() && it->visible && !(s.flags & dis::put_away);
                 const auto around = moves ? upon_screen(now->at) : it == placed.end() ? s.around : upon_screen(it->rect);
@@ -463,6 +467,25 @@ struct Desktop::State {
                 stands(*p, s, nullptr);
             }
         }
+    }
+    const Presented* drawn_at(WindowId window) const {
+        if (const auto it = std::ranges::find(waiting, window, [](const Waits& w) { return w.at.window; }); it != waiting.end()) return &it->at;
+        const auto it = std::ranges::find(presented, window, &Presented::window);
+        return it == presented.end() ? nullptr : &*it;
+    }
+    // A window put elsewhere waits where it is drawn, for who draws its way there; one that is new, unseen.
+    void waits(const Shape& s, const layout::Rect& to) {
+        if (!draws_ways || s.place == to || (hand && (hand->window == s.window || hand->window == 0))) return;
+        const bool first = s.place.width <= 0;
+        const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds{62'500};
+        if (const auto it = std::ranges::find(waiting, s.window, [](const Waits& w) { return w.at.window; }); it != waiting.end()) return void(it->version = version + 1);
+        const Presented* const was = drawn_at(s.window);
+        waiting.push_back({.at = was ? *was : Presented{s.window, first ? to : s.place, first ? 0.0 : 1.0}, .version = version + 1, .until = until});
+    }
+    // Those nobody has drawn a way for in time are where they are.
+    void waited() {
+        const auto now = std::chrono::steady_clock::now();
+        if (std::erase_if(waiting, [&](const Waits& w) { return w.until <= now; })) lay();
     }
     void laid(Shape& s, const Rect& around, const Rect& at, bool seen) {
         if (s.around == around && s.at == at && s.seen == seen) return;
@@ -1042,7 +1065,7 @@ public:
         if (!p) return;
         while (!p->shapes.empty()) of_.goes(*p, p->shapes.back().display, "its program is gone");
         of_.forgets(program_);
-        if (p->run.shell) of_.presented.clear(), of_.lay();                // what it was moving is where it is
+        if (p->run.shell) of_.presented.clear(), of_.waiting.clear(), of_.draws_ways = false, of_.lay();                // what it was moving is where it is
         p->woken = {}, p->out.clear(), p->over = true;
         ++of_.version;
         of_.ring();
@@ -1243,6 +1266,10 @@ bool Desktop::dismiss(std::uint64_t run) {
 bool Desktop::turn(std::chrono::nanoseconds most) {
     auto& state = *state_;
     {
+        {
+            const std::lock_guard held{state.mutex};
+            for (const auto& w : state.waiting) most = std::clamp(std::chrono::nanoseconds{w.until - std::chrono::steady_clock::now()}, std::chrono::nanoseconds{0}, most);
+        }
         std::unique_lock held{state.mutex_of_bell};
         state.rung.wait_for(held, most, [&] { return state.bell; });
         state.bell = false, state.woken = false;
@@ -1251,6 +1278,7 @@ bool Desktop::turn(std::chrono::nanoseconds most) {
     {
         const State::Holding held{state};
         state.listen();
+        state.waited();
         state.compose();
         for (auto it = state.programs.begin(); it != state.programs.end();)
             if (it->second->over && it->second->shapes.empty()) gone.push_back(std::move(it->second)), it = state.programs.erase(it);
@@ -1367,11 +1395,16 @@ void Desktop::strikes(std::uint32_t code, bool down) {
     state_->compose();
 }
 
-void Desktop::present(std::span<const Presented> windows) {
+void Desktop::present(std::uint64_t version, std::span<const Presented> windows) {
     const State::Holding held{*state_};
-    const bool there = std::ranges::any_of(state_->programs, [](const auto& each) { return each.second->run.shell; });
+    const bool there = std::ranges::any_of(state_->programs, [](const auto& each) { return each.second->run.shell && !each.second->over; });
+    state_->draws_ways = there;
     state_->presented.assign(windows.begin(), there ? windows.end() : windows.begin());
+    std::erase_if(state_->waiting, [&](const State::Waits& w) { return !there || w.version <= version; });
+    // A step of the way is nothing new to know; that it is over, once.
+    const auto known = state_->version;
     state_->lay();
+    if (!state_->presented.empty()) state_->version = known;
     state_->ring();
 }
 void Desktop::style(const Style& style) {
