@@ -9,6 +9,7 @@ import std;
 import mcpplibs.cmdline;
 import mcpplibs.os;
 import odesk.agent;
+import odesk.client;
 import odesk.core;
 import odesk.letters;
 import openas;
@@ -19,7 +20,7 @@ using Words = std::span<const std::string_view>;
 
 namespace {
 
-constexpr std::string_view kPerson = "person";
+constexpr std::string_view kPerson = "person", kInterface = "interface";
 
 int refuses(std::string_view why, int code = 1) {
     std::println(std::cerr, "odesk: {}", why);
@@ -36,18 +37,18 @@ std::string value_of(Words words, std::string_view option, std::string_view othe
 // ── a desktop that runs, asked ──
 
 int asks(Words words, std::string_view who) {
-    auto session = odesk::agent::running(endpoint_of(who));
+    auto session = odesk::asked(endpoint_of(who));
     if (!session) return refuses(session.error());
     return meng::agent::command_line(**session, words, std::cout, std::cerr, {.product = "desktop", .version = "0.1.0", .about = "A desktop for people and agents: the operations of the one that runs", .program = "odesk"});
 }
 int speaks_mcp(std::string_view who) {
-    auto session = odesk::agent::running(endpoint_of(who));
+    auto session = odesk::asked(endpoint_of(who));
     if (!session) return refuses(session.error());
     return meng::agent::serve_mcp(**session, std::cin, std::cout, {.name = "odesk", .version = "0.1.0"});
 }
 int runs(Words words, std::string_view who) {
     if (words.empty()) return refuses("which program? `odesk run notes letter.txt`", 2);
-    auto session = odesk::agent::running(endpoint_of(who));
+    auto session = odesk::asked(endpoint_of(who));
     if (!session) return refuses(session.error());
     std::string path;
     for (const auto& line : meng::agent::answer_to(**session, R"({"op":"desktop.state"})").records)
@@ -75,8 +76,49 @@ mcpplibs::cmdline::App desktop_words() {
         .option(Option("monitors").help("a screen of the machine's own, where no other system shows windows"))
         .option(Option("agent").takes_value().multiple().value_name("NAME").help("an agent that works at this desktop: it asks and its programs come in by this name"))
         .option(Option("level").takes_value().value_name("LEVEL").help("what agents may do unasked: `observe`, `propose`, `edit` (the default) or `open`"))
+        .option(Option("interface").takes_value().value_name("PROGRAM").help("the program that draws the desktop's interface: `odesk-shell` beside this one where it is there"))
+        .option(Option("plain").help("no interface: the desktop as it draws itself"))
         .option(Option("rule").takes_value().value_name("RULE").help("how a workspace arranges its windows: `tile` (the default) or `stack`"));
 }
+
+// The desktop's interface: a program of its own, started again when it ends. One that ends three times within a minute is
+// left, and the desktop goes on as it draws itself.
+class Interface {
+public:
+    Interface(std::filesystem::path program, std::string shown_at, std::string asks_at) : program_{std::move(program)}, shown_at_{std::move(shown_at)}, asks_at_{std::move(asks_at)} {}
+    // Called where the desktop turns; when it wants to be called again.
+    std::optional<std::chrono::steady_clock::time_point> look() {
+        const auto now = std::chrono::steady_clock::now();
+        if (running_.valid()) {
+            const auto ended = running_.try_wait();
+            if (ended && !*ended) return now + std::chrono::seconds{1};
+            running_ = {};
+            std::erase_if(ends_, [&](auto at) { return now - at > std::chrono::minutes{1}; });
+            ends_.push_back(now);
+            std::println(std::cerr, "odesk: the interface ended{}", ends_.size() < 3 ? "; it is started again" : " three times within a minute: the desktop goes on without one");
+        }
+        if (ends_.size() >= 3) return std::nullopt;
+        os::process::spawn_options how;
+        how.program = program_;
+        how.env = {{"OPENSAL", "local:" + shown_at_}, {"ODESK", asks_at_}};
+        how.out = how.err = os::process::stdio::inherit;
+        how.bound_lifetime = true;
+        auto started = os::process::process::spawn(how);
+        if (!started) {
+            std::println(std::cerr, "odesk: `{}` cannot be started: {}", os::fs::utf8(program_), started.error().message());
+            ends_.assign(3, now);
+            return std::nullopt;
+        }
+        running_ = *std::move(started);
+        return now + std::chrono::seconds{1};
+    }
+
+private:
+    std::filesystem::path                              program_;
+    std::string                                        shown_at_, asks_at_;
+    os::process::process                               running_;
+    std::vector<std::chrono::steady_clock::time_point> ends_;
+};
 
 int desktop(int count, char** given) {
     const auto parsed = desktop_words().parse(count, given);
@@ -116,9 +158,29 @@ int desktop(int count, char** given) {
         if (const auto started = served.back()->start(); !started) return refuses(started.error());
         std::cout << std::format("{}: OPENSAL=local:{}, endpoint {}", name, os::fs::utf8(folder / os::fs::from_utf8(name)), endpoint_of(name)) << std::endl;
     }
-    while (desktop.turn(std::chrono::hours{1}))
-        for (const auto& each : served) each->pump();
-    return 0;
+    // Its interface comes in at a place of its own, and what it asks is what the person does.
+    std::unique_ptr<Interface> interface;
+    if (!said.is_flag_set("plain")) {
+        const auto beside = std::filesystem::absolute(os::fs::from_utf8(given[0]), failed).parent_path() / (os::is_windows ? "odesk-shell.exe" : "odesk-shell");
+        const auto program = said.value("interface") ? os::fs::from_utf8(*said.value("interface")) : std::filesystem::is_regular_file(beside, failed) ? beside : std::filesystem::path{};
+        if (!program.empty()) {
+            const auto at = folder / kInterface;
+            const auto endpoint = endpoint_of(kInterface);
+            if (const auto listens = desktop.listen(at, {.name = std::string(kInterface), .actor = {}, .confined = {}, .shell = true}); !listens) return refuses(listens.error());
+            served.push_back(std::make_unique<odesk::agent::Served>(desktop, endpoint, openas::Actor{openas::Kind::person, {}, {}}, access, books, true));
+            if (const auto started = served.back()->start(); !started) return refuses(started.error());
+            interface = std::make_unique<Interface>(program, os::fs::utf8(at), endpoint);
+        }
+    }
+    for (auto next = std::optional{std::chrono::steady_clock::now()};;) {
+        const auto most = next ? std::max(std::chrono::nanoseconds{0}, std::chrono::nanoseconds{*next - std::chrono::steady_clock::now()}) : std::chrono::nanoseconds{std::chrono::hours{1}};
+        if (!desktop.turn(most)) return 0;
+        next = interface ? interface->look() : std::nullopt;
+        for (const auto& each : served) {
+            each->pump();
+            if (const auto due = each->next(); due && (!next || *due < *next)) next = due;
+        }
+    }
 }
 
 }  // namespace

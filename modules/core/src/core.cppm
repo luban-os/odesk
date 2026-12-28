@@ -154,6 +154,7 @@ public:
     // the interface's to draw, and one that is slow or gone holds up nothing. What a hand holds goes with it at once.
     void present(std::uint64_t version, std::span<const Presented> windows);
     void style(const Style& style);
+    Style style() const;
 
     // A person's hand upon it, by a program: a check, or one that uses the desktop as a person does. Logical pixels.
     void points(double x, double y);

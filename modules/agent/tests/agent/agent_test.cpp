@@ -169,3 +169,31 @@ UTest Agent__APictureIsWhatAPersonSees{"Agent.APictureIsWhatAPersonSees", tag{"a
     const auto picture = table.ask({{"op", "desktop.picture"}, {"window", window.id}});
     expect(picture["width"] == 300 && picture["height"] == 226 && picture["base64"].get<std::string>().starts_with("iVBORw0KGgo")) << "with its title, as a PNG";
 }};
+
+UTest Agent__WhoWaitsIsToldOfWhatIsOther{"Agent.WhoWaitsIsToldOfWhatIsOther", tag{"agent"}, [] {
+    Table      table;
+    Program    notes{*table.desktop, "Notes", 0xffff0000};
+    const auto known = table.ask({{"op", "desktop.state"}})["version"].get<std::uint64_t>();
+    const auto nothing = table.ask({{"op", "desktop.wait"}, {"since", known}, {"most", 0.05}});
+    expect(nothing["same"] == true && nothing["exit"] == 0) << nothing.dump();
+    // Asked first, and answered when it happens.
+    std::jthread later{[&] {
+        std::this_thread::sleep_for(100ms);
+        table.desktop->rename(1, "letters");
+    }};
+    const auto told = table.ask({{"op", "desktop.wait"}, {"since", known}, {"most", 5}});
+    expect(told["version"].get<std::uint64_t>() > known && told["workspaces"][0]["name"] == "letters") << told.dump();
+}};
+
+UTest Agent__AnInterfaceSaysWhereWindowsAre{"Agent.AnInterfaceSaysWhereWindowsAre", tag{"agent"}, [] {
+    Table table;
+    expect(table.ask({{"op", "interface.present"}, {"version", 1}, {"windows", Json::array()}})["exit"] != 0) << "of no agent's subjects";
+    odesk::agent::InterfaceSubject own{*table.desktop};
+    table.session = std::make_unique<meng::agent::SubjectSession>(std::vector<meng::agent::Subject*>{table.subject.get(), &own}, meng::agent::SessionOptions{});
+    expect(table.ask({{"op", "interface.present"}, {"version", 1}, {"windows", Json::array({Json::array({1, 0, 0, 100, 80, 0.5})})}})["exit"] == 0);
+    expect(table.ask({{"op", "interface.present"}, {"version", 1}, {"windows", Json::array({Json::array({1, 0, 0})})}})["exit"] != 0);
+    expect(table.ask({{"op", "interface.style"}, {"colours", {{"ground", "#102030"}, {"space", "#102030"}}}})["exit"] == 0);
+    expect(table.desktop->style().ground == 0xff102030u);
+    expect(table.ask({{"op", "interface.style"}, {"colours", {{"ground", "blue"}}}})["exit"] != 0);
+    expect(sooner([&] { return table.desktop->picture(odesk::layout::Rect{2, 2, 4, 4}).pixels[0] == 0xff102030u; })) << std::hex << table.desktop->picture(odesk::layout::Rect{2, 2, 4, 4}).pixels[0];
+}};

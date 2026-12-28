@@ -1414,6 +1414,11 @@ void Desktop::style(const Style& style) {
     state_->ring();
 }
 
+Style Desktop::style() const {
+    const std::lock_guard held{state_->mutex};
+    return state_->options.style;
+}
+
 void Desktop::writes(std::string_view text) {
     const State::Holding held{*state_};
     state_->on(Text{state_->screen, true, std::string(text), 0, 0});

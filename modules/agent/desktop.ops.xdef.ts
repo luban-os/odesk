@@ -47,6 +47,18 @@ export default defineOps({
       examples: [{ op: "desktop.state" }, { op: "desktop.state", since: 41 }],
     },
     {
+      name: "desktop.wait",
+      effect: "read",
+      summary: "Answers as soon as anything is other than at `since`, with everything there is as desktop.state gives it; after `most` seconds in which nothing was, with `same`",
+      params: [
+        { name: "since", type: "integer", doc: "a `version` an answer gave" },
+        { name: "most", type: "number", doc: "seconds, at most 60 (30 when not said)", optional: true },
+      ],
+      result: "json",
+      cost: "bounded",
+      examples: [{ op: "desktop.wait", since: 41, most: 5 }],
+    },
+    {
       name: "desktop.find",
       effect: "read",
       summary: "The windows whose title or program has these words, the best first",

@@ -1,0 +1,20 @@
+{
+  "kind": "omui.ops",
+  "version": 2,
+  "product": "interface",
+  "doc": "The desktop's interface: a program that draws a layer beneath the windows and one above, and says where windows are drawn while they move. The windows' pictures are the desktop's to put there; what is on the desktop is the subject `desktop`.",
+  "tools": [
+    {"name": "interface.present", "description": "Where windows are drawn now: every one that is not where the facts of `version` say; the others are there", "effect": "reversible", "person": false, "delegated": false, "cost": "instant", "undo": "none: the next one takes its place, and none stays when the interface ends", "undoable": false, "cancellable": false, "result": "json",
+     "examples": [{"op":"interface.present","version":0,"windows":[]}],
+     "inputSchema": {"type": "object", "properties": {"version": {"type": "integer", "description": "the facts it was drawn from"}, "windows": {"description": "each [window, x, y, width, height, opacity], logical pixels of the screen, a title with it"}}, "required": ["version", "windows"]}},
+    {"name": "interface.style", "description": "The colours of what the desktop draws by itself: titles, edges, the ground where the interface is not", "effect": "reversible", "person": false, "delegated": false, "cost": "instant", "undo": "none: said again with the colours before", "undoable": false, "cancellable": false, "result": "json",
+     "examples": [{"op":"interface.style","colours":{"ground":"#16181d"}}],
+     "inputSchema": {"type": "object", "properties": {"colours": {"description": "any of `ground`, `space`, `title`, `title_focused`, `ink`, `edge`, `close`, each \"#rrggbb\""}}, "required": ["colours"]}}
+  ],
+  "tiers": [],
+  "tasks": [
+    {"name": "take-over-the-ways", "summary": "Draw windows' ways yourself from now on", "doc": "interface.present once, of the version read and with no window: after that a window put elsewhere waits, a sixteenth of a second at most, for the way it is given.", "steps": [
+      {"op":"interface.present","version":0,"windows":[]}
+    ]}
+  ]
+}

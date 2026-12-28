@@ -158,6 +158,17 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
         answer.data(since && static_cast<std::uint64_t>(*since) == facts.version ? std::format(R"({{"version":{},"same":true}})", facts.version) : json(facts));
         return answer.result();
     }
+    if (operation == "desktop.wait") {
+        const auto since = request["since"].integer();
+        if (!since || *since < 0) return wrong("`since` is a `version` an answer gave");
+        if (static_cast<std::uint64_t>(*since) != facts.version) {
+            answer.data(json(facts));
+            return answer.result();
+        }
+        const auto most = std::clamp(request["most"].number().value_or(30), 0.0, 60.0);
+        waits_.push_back({facts.version, std::chrono::steady_clock::now() + std::chrono::microseconds{std::llround(most * 1e6)}, answer.later()});
+        return;
+    }
     if (operation == "desktop.find") {
         const auto wanted = plain(request["words"].text().value_or(""));
         std::vector<std::pair<int, const Window*>> all;
@@ -292,6 +303,65 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
         return done(window ? place_of(*window) : std::string(), "input", std::format("{}", steps.size()), "");
     }
     answer.fail(openas::error_code::not_found, std::format("the desktop has no operation `{}`", operation));
+}
+
+void DesktopSubject::poll() {
+    if (waits_.empty()) return;
+    const auto version = desktop_.version();
+    const auto now = std::chrono::steady_clock::now();
+    std::string all;
+    std::erase_if(waits_, [&](Waits& one) {
+        const bool other = one.since != version;
+        if (!other && now < one.until) return false;
+        if (other && all.empty()) all = json(desktop_.facts());
+        one.answer.data(other ? all : std::format(R"({{"version":{},"same":true}})", version));
+        one.answer.result();
+        return true;
+    });
+}
+std::optional<std::chrono::steady_clock::time_point> DesktopSubject::next() const {
+    const auto first = std::ranges::min_element(waits_, {}, &Waits::until);
+    return first == waits_.end() ? std::nullopt : std::optional{first->until};
+}
+
+// ── the interface ──
+
+InterfaceSubject::InterfaceSubject(Desktop& desktop)
+    : Carded{{.name = "interface", .interface_name = "odesk.interface@0.1", .capabilities = {.observation = false, .control = true}, .operations = interface_catalog::catalog,
+              .listing = interface_catalog::listing, .guide = interface_catalog::guide}},
+      desktop_{desktop} {}
+std::uint64_t InterfaceSubject::state_hash() const { return 0; }
+
+void InterfaceSubject::operate(std::string_view operation, const Request& request, Answer& answer) {
+    const auto wrong = [&](std::string_view text) { answer.fail(openas::error_code::invalid_argument, text); };
+    if (operation == "interface.present") {
+        const auto             windows = request["windows"];
+        std::vector<Presented> all;
+        for (std::size_t i = 0; i < windows.size(); ++i) {
+            const auto six = numbers(windows[i], 6);
+            if (!six || (*six)[0] < 1 || (*six)[3] <= 0 || (*six)[4] <= 0) return wrong("a window is [window, x, y, width, height, opacity]");
+            all.push_back({static_cast<WindowId>((*six)[0]), {(*six)[1], (*six)[2], (*six)[3], (*six)[4]}, std::clamp((*six)[5], 0.0, 1.0)});
+        }
+        desktop_.present(static_cast<std::uint64_t>(std::max<std::int64_t>(0, request["version"].integer().value_or(0))), all);
+        return answer.result();
+    }
+    if (operation == "interface.style") {
+        Style style = desktop_.style();
+        const std::array<std::pair<std::string_view, std::uint32_t*>, 7> parts{{{"ground", &style.ground}, {"space", &style.space}, {"title", &style.title}, {"title_focused", &style.title_focused},
+                                                                                {"ink", &style.ink}, {"edge", &style.edge}, {"close", &style.close}}};
+        for (const auto& [name, value] : request["colours"].members()) {
+            const auto part = std::ranges::find(parts, name, &std::pair<std::string_view, std::uint32_t*>::first);
+            const auto said = value.text().value_or("");
+            std::uint32_t colour = 0;
+            const auto    digits = said.starts_with('#') ? said.substr(1) : std::string_view{};
+            const auto [end, bad] = std::from_chars(digits.data(), digits.data() + digits.size(), colour, 16);
+            if (part == parts.end() || digits.size() != 6 || bad != std::errc{} || end != digits.data() + digits.size()) return wrong(std::format("`{}` is no part with a colour \"#rrggbb\"", name));
+            *part->second = 0xff000000 | colour;
+        }
+        desktop_.style(style);
+        return answer.result();
+    }
+    answer.fail(openas::error_code::not_found, std::format("the interface has no operation `{}`", operation));
 }
 
 std::shared_ptr<control::Access> access(control::Level level) { return std::make_shared<control::Access>(control::policy_of(level, {})); }

@@ -13,6 +13,7 @@ export import meng.agent.control;
 import openas;
 import odesk.core;
 export import :desktop_catalog;
+export import :interface_catalog;
 
 export namespace odesk::agent {
 
@@ -22,6 +23,25 @@ public:
     void operate(std::string_view operation, const meng::agent::Request& request, meng::agent::Answer& answer) override;
     std::uint64_t state_hash() const override;
     std::vector<meng::agent::Term> terms() const override;
+    void poll() override;
+    // When one who waits is answered whatever happens; none: nobody waits.
+    std::optional<std::chrono::steady_clock::time_point> next() const;
+
+private:
+    struct Waits {
+        std::uint64_t                         since { 0 };
+        std::chrono::steady_clock::time_point until;
+        meng::agent::Answer                   answer;
+    };
+    Desktop&           desktop_;
+    std::vector<Waits> waits_;
+};
+// The desktop's own interface, at the one place it asks (interface.ops.xdef.ts): each frame of the ways it draws.
+class InterfaceSubject final : public meng::agent::Carded<meng::agent::Subject> {
+public:
+    explicit InterfaceSubject(Desktop& desktop);
+    void operate(std::string_view operation, const meng::agent::Request& request, meng::agent::Answer& answer) override;
+    std::uint64_t state_hash() const override;
 
 private:
     Desktop& desktop_;
@@ -45,18 +65,18 @@ struct Books {
 // says. A desktop has one for its person, and one for each agent it works with.
 class Served {
 public:
-    Served(Desktop& desktop, std::string name, openas::Actor actor, std::shared_ptr<meng::agent::control::Access> access, Books books = {});
+    // `interface`: of the desktop's own interface, whose subject is there too.
+    Served(Desktop& desktop, std::string name, openas::Actor actor, std::shared_ptr<meng::agent::control::Access> access, Books books = {}, bool interface = false);
     ~Served();
     std::expected<void, std::string> start();
-    // What has come is answered: called where `Desktop::turn` is.
+    // What has come is answered: called where `Desktop::turn` is, and by the time it says.
     void pump();
+    std::optional<std::chrono::steady_clock::time_point> next() const;
     const std::string& name() const;
 
 private:
     struct State;
     std::unique_ptr<State> state_;
 };
-// A desktop that runs, asked from another program: its command line, an MCP client's server.
-std::expected<std::unique_ptr<meng::agent::Session>, std::string> running(std::string_view name);
 
 }  // namespace odesk::agent

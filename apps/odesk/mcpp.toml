@@ -12,6 +12,7 @@ main = "src/main.cpp"
 
 [dependencies]
 odesk.agent         = { path = "../../modules/agent" }
+odesk.client        = { path = "../../modules/client" }
 odesk.core          = { path = "../../modules/core" }
 odesk.letters       = { path = "../../modules/letters" }
 osal.server         = { git = "https://github.com/luban-os/osal.git", rev = "d3ee6efdd9bcd7b01c8aa6b66b28909544bec69d" }
