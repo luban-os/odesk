@@ -459,6 +459,24 @@ UTest Desktop__AnInterfaceLiesBeneathAndAboveTheWindows{"Desktop.AnInterfaceLies
             expect(press && press->surface == number) << std::format("at {} {}", x, y);
         };
         presses(700, 20, shell, 2), presses(200, 300, notes, 1), presses(700, 600, shell, 1);
+        // What a person writes in it is its own, whatever happens meanwhile, until it says otherwise.
+        const auto typed_to = [&] { return one->desktop->facts().windows[0].surfaces[0].typed_to; };
+        one->desktop->focus(id);
+        expect(typed_to());
+        one->desktop->type_to_interface(true);
+        one->desktop->rename(1, "letters");
+        expect(!typed_to());
+        one->desktop->type_to_interface(false);
+        expect(typed_to());
+        one->desktop->strikes(125, true), one->desktop->strikes(57, true), one->desktop->strikes(57, false), one->desktop->strikes(125, false);
+        expect(!typed_to()) << "Super and the space bar say so";
+        presses(200, 300, notes, 1);
+        expect(typed_to()) << "and a press on a window says otherwise";
+        // What it keeps of the screen no window is arranged in.
+        one->desktop->room({.top = 40, .right = 0, .bottom = 0, .left = 0});
+        one->desktop->maximize(id, true);
+        expect(one->desktop->facts().windows[0].at.y >= 40) << one->desktop->facts().windows[0].at.y;
+        one->desktop->maximize(id, false), one->desktop->room({});
         // On its way a window is drawn, and pointed at, where its interface says; the facts are where it will be.
         const std::array way{odesk::Presented{id, {600, 400, 400, 326}, 0.5}};
         one->desktop->present(one->desktop->version(), way);

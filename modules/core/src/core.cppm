@@ -46,13 +46,14 @@ struct Facts {
         layout::Rect  at;                             // upon the screen, its title with it, in logical pixels
         std::uint32_t width { 0 }, height { 0 };      // of what the program draws, logical
         bool          shown { false }, focused { false }, floating { false }, maximized { false }, fullscreen { false }, put_away { false };
+        bool          held { false };                 // in a person's hand: it goes with it
         std::uint64_t frames { 0 };                   // that a person could see
         std::vector<Surface> surfaces;                // the window's own first
     };
     struct Workspace {
         int          id { 0 };
         std::string  name, rule;
-        layout::Rect at;                              // on the plane
+        layout::Rect at;                              // upon the screen
         std::size_t  windows { 0 };
         bool         current { false };
     };
@@ -68,6 +69,7 @@ struct Facts {
     std::uint64_t          version { 0 };             // another whenever anything here is
     std::string            view;                      // "workspace" or "wuxian"
     layout::Camera         camera;
+    layout::Size           screen;                    // logical pixels
     std::vector<Workspace> workspaces;
     std::vector<Window>    windows;
     std::vector<Program>   programs;
@@ -153,6 +155,11 @@ public:
     // was until this is said of the facts that have it there, and a sixteenth of a second at the most: so the way there is
     // the interface's to draw, and one that is slow or gone holds up nothing. What a hand holds goes with it at once.
     void present(std::uint64_t version, std::span<const Presented> windows);
+    // Whether it is typed to: what it shows a person writes in; no longer, who was typed to is again. Super and the space
+    // bar say so too, and it is given that stroke.
+    void type_to_interface(bool on);
+    // What of the screen the interface keeps for itself: no window is arranged there, but one that fills it all.
+    void room(const layout::Insets& kept);
     void style(const Style& style);
     Style style() const;
 

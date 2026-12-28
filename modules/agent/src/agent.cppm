@@ -12,8 +12,7 @@ export import meng.agent;
 export import meng.agent.control;
 import openas;
 import odesk.core;
-export import :desktop_catalog;
-export import :interface_catalog;
+import odesk.client;
 
 export namespace odesk::agent {
 

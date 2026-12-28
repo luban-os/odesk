@@ -37,8 +37,8 @@ const Facts::Program* program_of(const Facts& facts, std::uint64_t run) {
 
 std::string json(const Facts& facts, const Window& w) {
     const auto* const program = program_of(facts, w.run);
-    std::string out = std::format(R"({{"window":{},"title":{},"program":{},"run":{},"workspace":{},"at":{},"as":"{}","shown":{},"focused":{})", w.id, json_text(w.title),
-                                  json_text(program ? program->name : ""), w.run, w.workspace, rect(w.at), stands(w), w.shown, w.focused);
+    std::string out = std::format(R"({{"window":{},"title":{},"program":{},"run":{},"workspace":{},"at":{},"as":"{}","shown":{},"focused":{}{})", w.id, json_text(w.title),
+                                  json_text(program ? program->name : ""), w.run, w.workspace, rect(w.at), stands(w), w.shown, w.focused, w.held ? R"(,"held":true)" : "");
     // What lies upon it, where there is anything: a dialog, a menu.
     if (w.surfaces.size() > 1)
         out += std::format(R"(,"upon":{})", listed(w.surfaces | std::views::drop(1), [](const Facts::Surface& s) {
@@ -48,10 +48,10 @@ std::string json(const Facts& facts, const Window& w) {
 }
 
 std::string json(const Facts& facts) {
-    return std::format(R"({{"version":{},"view":"{}","camera":[{},{},{}],"workspaces":{},"windows":{},"programs":{},"places":{}}})", facts.version, facts.view, number(facts.camera.at.x),
+    return std::format(R"({{"version":{},"view":"{}","screen":[{},{}],"camera":[{},{},{}],"workspaces":{},"windows":{},"programs":{},"places":{}}})", facts.version, facts.view, number(facts.screen.width), number(facts.screen.height), number(facts.camera.at.x),
                        number(facts.camera.at.y), number(facts.camera.zoom),
                        listed(facts.workspaces, [](const Facts::Workspace& w) {
-                           return std::format(R"({{"workspace":{},"name":{},"rule":"{}","windows":{},"current":{}}})", w.id, json_text(w.name), w.rule, w.windows, w.current);
+                           return std::format(R"({{"workspace":{},"name":{},"rule":"{}","windows":{},"at":{},"current":{}}})", w.id, json_text(w.name), w.rule, w.windows, rect(w.at), w.current);
                        }),
                        listed(facts.windows, [&](const Window& w) { return json(facts, w); }),
                        listed(facts.programs, [](const Facts::Program& p) {
@@ -343,6 +343,16 @@ void InterfaceSubject::operate(std::string_view operation, const Request& reques
             all.push_back({static_cast<WindowId>((*six)[0]), {(*six)[1], (*six)[2], (*six)[3], (*six)[4]}, std::clamp((*six)[5], 0.0, 1.0)});
         }
         desktop_.present(static_cast<std::uint64_t>(std::max<std::int64_t>(0, request["version"].integer().value_or(0))), all);
+        return answer.result();
+    }
+    if (operation == "interface.room") {
+        const auto four = numbers(request["kept"], 4);
+        if (!four || std::ranges::any_of(*four, [](double each) { return each < 0 || each > 1000; })) return wrong("what is kept is [top, right, bottom, left], logical pixels");
+        desktop_.room({(*four)[0], (*four)[1], (*four)[2], (*four)[3]});
+        return answer.result();
+    }
+    if (operation == "interface.type") {
+        desktop_.type_to_interface(request["on"].boolean().value_or(true));
         return answer.result();
     }
     if (operation == "interface.style") {

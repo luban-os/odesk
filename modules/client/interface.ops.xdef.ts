@@ -4,7 +4,7 @@ import { defineOps } from "mlibs/define";
 
 export default defineOps({
   product: "interface",
-  module: "odesk.agent",
+  module: "odesk.client",
   partition: "interface_catalog",
   namespace: "odesk::interface_catalog",
   doc: "The desktop's interface: a program that draws a layer beneath the windows and one above, and says where windows are drawn while they move. The windows' pictures are the desktop's to put there; what is on the desktop is the subject `desktop`.",
@@ -30,6 +30,26 @@ export default defineOps({
       cost: "instant",
       undo: "none: the next one takes its place, and none stays when the interface ends",
       examples: [{ op: "interface.present", version: 0, windows: [] }],
+    },
+    {
+      name: "interface.room",
+      effect: "reversible",
+      summary: "What of the screen the interface keeps for itself, a bar's height: windows are arranged beside it, but one that is fullscreen",
+      params: [{ name: "kept", type: "json", doc: "[top, right, bottom, left], logical pixels" }],
+      result: "json",
+      cost: "instant",
+      undo: "none: said again with what was kept before; nothing is when the interface ends",
+      examples: [{ op: "interface.room", kept: [36, 0, 0, 0] }],
+    },
+    {
+      name: "interface.type",
+      effect: "reversible",
+      summary: "The interface is typed to, for what it shows a person writes in; or no longer, and who was typed to is again. Super and the space bar say so too, and it is given that stroke",
+      params: [{ name: "on", type: "bool", doc: "whether it is" }],
+      result: "json",
+      cost: "instant",
+      undo: "the same with the other",
+      examples: [{ op: "interface.type", on: false }],
     },
     {
       name: "interface.style",

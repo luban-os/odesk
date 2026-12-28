@@ -1,5 +1,5 @@
 // The desktop as agents and people find it: what is on it, and what can be done with it, each operation with its effect
-// (openas's), its undo and examples. ops-gen makes the table (src/catalog/desktop_catalog.cppm) and the listings
+// (openas's), its undo and examples. It is the client's, for whoever asks a desktop goes by it; odesk.agent answers. ops-gen makes the table (src/catalog/desktop_catalog.cppm) and the listings
 // (desktop.ops.json, desktop.ops.md).
 import { defineOps } from "mlibs/define";
 
@@ -7,7 +7,7 @@ const window = { name: "window", type: "integer", doc: "its number, as `desktop.
 
 export default defineOps({
   product: "desktop",
-  module: "odesk.agent",
+  module: "odesk.client",
   partition: "desktop_catalog",
   namespace: "odesk::desktop_catalog",
   doc: "A desktop: programs show their windows upon one plane, in workspaces that arrange them or free beside these. `desktop.state` tells everything there is, without a picture; its `version` is another whenever anything is, and `since` answers only what changed. A window is known by its number, a workspace by its own. What a window shows is asked of its program; `desktop.picture` is for what only looking tells.",

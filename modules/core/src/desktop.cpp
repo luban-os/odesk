@@ -51,7 +51,7 @@ struct Shape {
     Rect          around, at;                                              // with its title; what it draws: device pixels of the screen
     layout::Rect  place;                                                   // of a window, by the facts: where it is on its way to
     double        opacity { 1 };
-    bool          seen { false };
+    bool          seen { false }, shown { false };                         // drawn now; by the facts
     std::uint32_t wide { 0 }, high { 0 };                                  // the size its program was told
     // Its last picture.
     std::vector<std::uint32_t>    pixels;                                  // a copy: whoever drew it may do with its own as it likes
@@ -127,6 +127,8 @@ struct Desktop::State {
     struct Waits { Presented at; std::uint64_t version { 0 }; std::chrono::steady_clock::time_point until; };
     std::vector<Waits>                      waiting;                       // … and those it has not heard of yet: where they were
     bool                                    draws_ways { false };          // it says so
+    layout::Insets                          kept;                          // of the screen, for it
+    bool                                    interface_typed { false };     // a person writes in it
     bool                                    pointing { false };            // there is a pointer: somebody has moved one
     std::vector<Event>                      told_at;                       // where it is, as the one beneath it was told last
 
@@ -416,18 +418,19 @@ struct Desktop::State {
     // The plane arranged anew, and every program told what is other.
     void lay() {
         if (width == 0) return;
-        const auto placed = plane.arrange(size());
+        const auto placed = plane.arrange(size(), kept);
         for (auto& [number, p] : programs) {
             for (auto& s : p->shapes) {
                 if (s.window == 0) continue;
                 const auto it = std::ranges::find(placed, s.window, &layout::Placement::id);
                 if (it != placed.end() && it->visible) waits(s, it->rect);
                 if (it != placed.end()) s.place = it->rect;
+                if (const bool shown = it != placed.end() && it->visible && !(s.flags & dis::put_away); std::exchange(s.shown, shown) != shown) ++version;
                 // Where it is drawn now: where its interface says, while it is on its way.
                 const Presented* const now = drawn_at(s.window);
                 const bool moves = now != nullptr;
                 if (std::exchange(s.opacity, moves ? now->opacity : 1.0) != s.opacity) damage(s.around);
-                const bool there = moves ? now->opacity > 0 : it != placed.end() && it->visible && !(s.flags & dis::put_away);
+                const bool there = moves ? now->opacity > 0 : s.shown;
                 const auto around = moves ? upon_screen(now->at) : it == placed.end() ? s.around : upon_screen(it->rect);
                 auto       at = around;
                 if (it != placed.end()) {
@@ -603,7 +606,7 @@ struct Desktop::State {
         const bool super = (mods & opensal::mod::super) != 0, alt = (mods & opensal::mod::alt) != 0;
         if (alt && symbol == keys::sym::tab) return next(), true;
         if (!super) return false;
-        constexpr std::uint16_t kDigit1 = 2, kDigit9 = 10, kW = 17, kQ = 16, kF = 33, kUp = 103, kLeft = 105, kRight = 106, kDown = 108;
+        constexpr std::uint16_t kDigit1 = 2, kDigit9 = 10, kW = 17, kQ = 16, kF = 33, kUp = 103, kLeft = 105, kRight = 106, kDown = 108, kSpace = 57;
         if (code >= kDigit1 && code <= kDigit9) return plane.show(code - kDigit1 + 1), arranged(), true;
         switch (code) {
             case kW: plane.set_view(plane.view() == layout::View::workspace ? layout::View::wuxian : layout::View::workspace); break;
@@ -613,9 +616,17 @@ struct Desktop::State {
             case kRight: plane.move_focus(layout::Direction::right); break;
             case kUp: plane.move_focus(layout::Direction::up); break;
             case kDown: plane.move_focus(layout::Direction::down); break;
+            case kSpace: return interface_typed = true, type_to(interface()), false;
             default: return false;
         }
         return arranged(), true;
+    }
+    // The upper layer of its interface; of none, who is typed to now.
+    Upon interface() {
+        for (const auto& [number, p] : programs)
+            for (const auto& s : p->shapes)
+                if (s.layer == Shape::Layer::over && !p->over) return {number, s.display};
+        return typed_to;
     }
     // The next of the windows, in the order they came.
     void next() {
@@ -665,6 +676,7 @@ struct Desktop::State {
     }
     // Who is typed to is the window the plane has focused, or what lies upon it.
     void follow_focus(WindowId but = 0) {
+        if (interface_typed) return type_to(interface());
         auto id = plane.focused().value_or(0);
         if (id == but && but != 0) {
             id = 0;
@@ -689,7 +701,7 @@ struct Desktop::State {
     // The windows, the topmost first, each with what lies upon it.
     std::vector<std::pair<Program*, Shape*>> before() {
         std::vector<std::pair<Program*, Shape*>> all;
-        auto placed = plane.arrange(size());
+        auto placed = plane.arrange(size(), kept);
         const auto own = [&](Shape::Layer layer) {
             for (auto& [number, p] : programs)
                 for (auto& s : p->shapes | std::views::reverse)
@@ -827,6 +839,7 @@ struct Desktop::State {
             if (s) {
                 if (s->as != As::list && s->as != As::tip) {
                     const auto on = s->display;
+                    interface_typed = interface_typed && p->run.shell;
                     type_to({p->number, on});
                 }
                 if (const auto what = area_at(*s)) {
@@ -1065,7 +1078,7 @@ public:
         if (!p) return;
         while (!p->shapes.empty()) of_.goes(*p, p->shapes.back().display, "its program is gone");
         of_.forgets(program_);
-        if (p->run.shell) of_.presented.clear(), of_.waiting.clear(), of_.draws_ways = false, of_.lay();                // what it was moving is where it is
+        if (p->run.shell) of_.presented.clear(), of_.waiting.clear(), of_.draws_ways = of_.interface_typed = false, of_.kept = {}, of_.arranged();                // what it was moving is where it is
         p->woken = {}, p->out.clear(), p->over = true;
         ++of_.version;
         of_.ring();
@@ -1299,12 +1312,15 @@ std::uint64_t Desktop::version() const {
 Facts Desktop::facts() const {
     auto& state = *state_;
     const std::lock_guard held{state.mutex};
-    Facts out{.version = state.version, .view = std::string(openwx::name(state.plane.view())), .camera = state.plane.camera(), .workspaces = {}, .windows = {}, .programs = {}, .places = {}};
+    Facts out{.version = state.version, .view = std::string(openwx::name(state.plane.view())), .camera = state.plane.camera(), .screen = {}, .workspaces = {}, .windows = {}, .programs = {}, .places = {}};
     for (const auto& each : state.listens) out.places.push_back({each->path, each->run});
+    const auto screen = out.screen = state.size();
+    const auto frames = state.plane.view() == layout::View::wuxian ? state.plane.frames() : std::vector<layout::Frame>{};
     for (const auto id : state.plane.workspaces()) {
         const auto* const info = state.plane.workspace_info(id);
         if (!info) continue;
-        out.workspaces.push_back({.id = id, .name = info->name, .rule = std::string(openwx::name(info->rule)), .at = {info->origin.x, info->origin.y, 0, 0},
+        const auto frame = std::ranges::find(frames, id, &layout::Frame::id);
+        out.workspaces.push_back({.id = id, .name = info->name, .rule = std::string(openwx::name(info->rule)), .at = frame == frames.end() ? layout::Rect{0, 0, screen.width, screen.height} : frame->screen,
                                   .windows = state.plane.windows_in(id).size(), .current = id == state.plane.current()});
     }
     for (const auto& [number, p] : state.programs) {
@@ -1313,9 +1329,9 @@ Facts Desktop::facts() const {
         for (const auto& s : p->shapes)
             if (s.window)
                 out.windows.push_back({.id = s.window, .run = number, .title = s.title, .workspace = state.plane.workspace_of(s.window).value_or(0), .at = s.place,
-                                       .width = s.logical_width, .height = s.logical_height, .shown = s.seen, .focused = state.plane.focused() == s.window,
+                                       .width = s.logical_width, .height = s.logical_height, .shown = s.shown, .focused = state.plane.focused() == s.window,
                                        .floating = state.plane.floating(s.window), .maximized = state.plane.maximized(s.window), .fullscreen = state.plane.fullscreen(s.window),
-                                       .put_away = (s.flags & dis::put_away) != 0, .frames = s.frames, .surfaces = state.surfaces_of(*p, s)});
+                                       .put_away = (s.flags & dis::put_away) != 0, .held = state.hand && (state.hand->window == s.window || state.hand->window == 0), .frames = s.frames, .surfaces = state.surfaces_of(*p, s)});
     }
     std::ranges::sort(out.windows, {}, &Facts::Window::id);
     return out;
@@ -1405,6 +1421,17 @@ void Desktop::present(std::uint64_t version, std::span<const Presented> windows)
     const auto known = state_->version;
     state_->lay();
     if (!state_->presented.empty()) state_->version = known;
+    state_->ring();
+}
+void Desktop::type_to_interface(bool on) {
+    const State::Holding held{*state_};
+    state_->interface_typed = on;
+    state_->follow_focus();
+}
+void Desktop::room(const layout::Insets& kept) {
+    const State::Holding held{*state_};
+    state_->kept = kept;
+    state_->arranged();
     state_->ring();
 }
 void Desktop::style(const Style& style) {

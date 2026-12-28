@@ -7,6 +7,8 @@ export module odesk.client;
 
 import std;
 export import meng.agent;
+export import :desktop_catalog;    // what may be asked of it
+export import :interface_catalog;  // … by its own interface
 
 export namespace odesk {
 
