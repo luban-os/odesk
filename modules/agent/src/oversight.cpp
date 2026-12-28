@@ -14,30 +14,28 @@ using Clock = std::chrono::steady_clock;
 
 namespace {
 
-constexpr std::array<std::pair<Role, std::string_view>, 4> kRoles{{{Role::ordinary, "ordinary"}, {Role::observer, "observer"}, {Role::admin, "admin"}, {Role::owner, "owner"}}};
-
 std::int64_t seconds(std::chrono::system_clock::time_point at) { return std::chrono::duration_cast<std::chrono::seconds>(at.time_since_epoch()).count(); }
 std::string_view named(const openas::Actor& actor) { return actor.kind == openas::Kind::person ? std::string_view{"the person"} : std::string_view{actor.name}; }
 
 }  // namespace
 
-std::optional<Role> role_named(std::string_view name) {
-    const auto found = std::ranges::find(kRoles, name, &std::pair<Role, std::string_view>::second);
-    return found == kRoles.end() ? std::nullopt : std::optional{found->first};
-}
-std::string_view name_of(Role role) { return std::ranges::find(kRoles, role, &std::pair<Role, std::string_view>::first)->second; }
+std::string_view name_of(Position position) { return position == Position::owner ? "owner" : position == Position::admin ? "admin" : ""; }
 
 struct Oversight::State {
     struct Agent {
         std::string                      name;
-        Role                             role;
+        Position                         position;
         std::shared_ptr<control::Access> access;
+        std::optional<control::Level>    level;          // its own; none: every one's
+        std::map<std::uint64_t, std::uint64_t> given;    // of what was granted here, its number with that access
     };
     Desktop&                                                    desktop;
     control::Level                                              level;
     std::string                                                 locale;
     Books                                                       books;
     std::vector<Agent>                                          agents;
+    std::vector<Given>                                          granted;
+    std::uint64_t                                               grants { 0 };
     std::vector<std::pair<std::uint64_t, Asked>>                asked;
     std::vector<std::pair<std::uint64_t, std::uint64_t>>        approvals;    // by which number, which one is shown
     std::uint64_t                                               last { 0 };
@@ -53,17 +51,22 @@ struct Oversight::State {
     Clock::time_point                                           noted_until {};
     struct Shown { Facts::LookAt what; Clock::time_point until; };
     std::vector<Shown>                                          look_at;
+    std::shared_ptr<Programs>                                   programs;
+    std::filesystem::path                                       folder;
 
-    control::Policy policy(Role role) const {
-        if (stopped || role == Role::observer) return control::policy_of(control::Level::observe, {});
-        if (role == Role::admin) return control::policy_of(control::Level::open, {});
-        auto of = control::policy_of(role == Role::owner ? control::Level::edit : level, {});
-        if (role != Role::owner) return of;
-        // It proposes: whatever changes something is asked about, but that everybody stops.
-        auto& asks = of.user.asks.emplace();
-        for (const auto& entry : desktop_catalog::catalog)
-            if (entry.operation.effect != openas::Effect::read && entry.operation.name != "desktop.stop") asks.emplace_back(entry.operation.name);
-        return of;
+    control::Level level_of(Position position, std::optional<control::Level> own) const { return stopped ? control::Level::observe : position == Position::none ? own.value_or(level) : control::Level::open; }
+    // What stays for good is the person's to say, whoever they let go far otherwise.
+    control::Policy policy(Position position, std::optional<control::Level> own) const {
+        auto out = control::policy_of(level_of(position, own), {});
+        if (position == Position::none) out.user.asks = {"desktop.install", "desktop.previous"};
+        return out;
+    }
+    const Agent* agent(const openas::Actor& actor) const {
+        const auto found = std::ranges::find(agents, actor.name, &Agent::name);
+        return actor.kind == openas::Kind::person || found == agents.end() ? nullptr : &*found;
+    }
+    void give(Agent& to, const Given& what) const {
+        if (what.grant.actor.name == to.name) to.given.emplace(what.number, to.access->give(what.grant));
     }
 };
 
@@ -71,33 +74,72 @@ Oversight::Oversight(Desktop& desktop, control::Level level, std::string locale)
 Oversight::~Oversight() = default;
 const Books& Oversight::books() const { return state_->books; }
 Desktop&     Oversight::desktop() const { return state_->desktop; }
+void         Oversight::starts(std::shared_ptr<Programs> programs, std::filesystem::path folder) { state_->programs = std::move(programs), state_->folder = std::move(folder); }
+Programs*    Oversight::programs() const { return state_->programs.get(); }
+const std::filesystem::path& Oversight::folder() const { return state_->folder; }
 
-std::shared_ptr<control::Access> Oversight::admits(const openas::Actor& actor, Role role) {
+std::shared_ptr<control::Access> Oversight::admits(const openas::Actor& actor, Position position, std::optional<control::Level> level) {
     if (actor.kind == openas::Kind::person) return access(control::Level::open);
-    auto access = std::make_shared<control::Access>(state_->policy(role));
-    state_->agents.push_back({actor.name, role, access});
+    auto access = std::make_shared<control::Access>(state_->policy(position, level));
+    // Whoever looks after the desktop answers what the others are asked about, in the owner's stead; nobody their own.
+    if (position != Position::none) (void)access->give({.actor = actor, .effect = openas::Effect::external, .scope = {"*"}, .places = {}, .until = {}, .runs = {}, .answers = "*"});
+    auto& here = state_->agents.emplace_back(actor.name, position, access, level);
+    for (const auto& each : state_->granted) state_->give(here, each);
     return access;
 }
-bool Oversight::may_see(const openas::Actor& actor) const {
-    if (actor.kind == openas::Kind::person) return true;
-    const auto found = std::ranges::find(state_->agents, actor.name, &State::Agent::name);
-    return found != state_->agents.end() && (found->role == Role::admin || found->role == Role::owner);
+Position Oversight::position_of(const openas::Actor& actor) const {
+    if (actor.kind == openas::Kind::person) return Position::owner;
+    const auto* const agent = state_->agent(actor);
+    return agent ? agent->position : Position::none;
 }
+std::expected<std::uint64_t, std::string> Oversight::grant(const openas::Actor& by, openas::Grant what) {
+    if (position_of(by) == Position::none) return std::unexpected("what others may is said by the desktop's admin or its owner: ask them by `desktop.ask`");
+    if (what.actor.kind != openas::Kind::agent) return std::unexpected("a grant is an agent's: `agent:<name>=<effect>@<operations>#<places>`");
+    if (by.kind != openas::Kind::person && what.actor.name == by.name) return std::unexpected("nobody says what they may themselves");
+    if (position_of(what.actor) >= position_of(by) && position_of(what.actor) != Position::none) return std::unexpected("what whoever looks after this desktop may is its owner's to say");
+    const Given& given = state_->granted.emplace_back(++state_->grants, std::move(what), openas::short_form(by));
+    for (auto& agent : state_->agents) state_->give(agent, given);
+    return given.number;
+}
+std::expected<Oversight::Given, std::string> Oversight::take_back(const openas::Actor& by, std::uint64_t number) {
+    if (position_of(by) == Position::none) return std::unexpected("a grant is taken back by the desktop's admin or its owner");
+    const auto found = std::ranges::find(state_->granted, number, &Given::number);
+    if (found == state_->granted.end()) return std::unexpected(std::format("there is no grant {}", number));
+    if (by.kind != openas::Kind::person && found->by.starts_with("person") && position_of(by) != Position::owner) return std::unexpected("what the owner gave the owner takes back");
+    const Given was = *found;
+    state_->granted.erase(found);
+    for (auto& agent : state_->agents)
+        if (const auto at = agent.given.find(number); at != agent.given.end()) agent.access->revoke(at->second), agent.given.erase(at);
+    return was;
+}
+const std::vector<Oversight::Given>& Oversight::granted() const { return state_->granted; }
+std::expected<std::optional<control::Level>, std::string> Oversight::level(const openas::Actor& by, std::string_view name, std::optional<control::Level> level) {
+    if (position_of(by) == Position::none) return std::unexpected("how far others go is said by the desktop's admin or its owner: ask them by `desktop.ask`");
+    const auto found = std::ranges::find(state_->agents, name, &State::Agent::name);
+    if (found == state_->agents.end()) return std::unexpected(std::format("no agent `{}` works here", name));
+    if (by.kind != openas::Kind::person && name == by.name) return std::unexpected("nobody says how far they go themselves");
+    if (found->position != Position::none) return std::unexpected("whoever looks after the desktop has no level: whether they do is its owner's to say");
+    const auto was = std::exchange(found->level, level);
+    found->access->set_policy(state_->policy(found->position, found->level));
+    return was;
+}
+
+bool Oversight::may_see(const openas::Actor& actor) const { return position_of(actor) != Position::none; }
+// In a program: what every agent may unasked, and more where it was granted for all a program does.
 openas::Effect Oversight::most(const openas::Actor& actor) const {
-    if (actor.kind == openas::Kind::person) return openas::Effect::external;
-    const auto found = std::ranges::find(state_->agents, actor.name, &State::Agent::name);
-    if (found == state_->agents.end()) return openas::Effect::read;
-    switch (found->role) {
-        case Role::admin: return openas::Effect::external;
-        case Role::ordinary: return openas::Effect::reversible;
-        case Role::observer:
-        case Role::owner: return openas::Effect::read;
-    }
-    return openas::Effect::read;
+    if (position_of(actor) != Position::none) return state_->stopped && actor.kind != openas::Kind::person ? openas::Effect::read : openas::Effect::external;
+    const auto* const agent = state_->agent(actor);
+    const auto        level = agent ? state_->level_of(agent->position, agent->level) : control::Level::observe;
+    if (state_->stopped) return openas::Effect::read;
+    auto       most = level == control::Level::open ? openas::Effect::external : level == control::Level::observe ? openas::Effect::read : openas::Effect::reversible;
+    const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+    for (const auto& each : state_->granted)
+        if (each.grant.actor.name == actor.name && each.grant.covers("desktop.request") && each.grant.places.empty() && !each.grant.answers && each.grant.holds_at(now)) most = std::max(most, each.grant.effect);
+    return most;
 }
 void Oversight::saw(const openas::Actor& actor, std::string_view why) {
     state_->books.facts->record({.id = 0, .subject = "desktop", .operation = "desktop.pointed", .effect = openas::Effect::read, .actor = actor, .through = {}, .outcome = "done", .text = std::string(why),
-                                 .request = {}, .at = {}, .basis = "its role", .seal = {}});
+                                 .request = {}, .at = {}, .basis = "its position", .seal = {}});
     if (actor.kind == openas::Kind::person) return;
     state_->note = words_of_look(named(actor), why, state_->locale), state_->noted_until = Clock::now() + std::chrono::seconds{5};
 }
@@ -116,6 +158,7 @@ bool Oversight::looked(std::uint64_t number) {
     (void)tells();
     return true;
 }
+void Oversight::ended(std::string_view program) { (void)look_at({.number = 0, .who = {}, .why = words_of_end(program, state_->locale), .window = 0, .at = {}, .stays = false}); }
 void Oversight::ask(Asked question) { state_->asked.emplace_back(++state_->last, std::move(question)); }
 
 std::string Oversight::log(std::uint64_t since, std::size_t most) const {
@@ -139,7 +182,7 @@ bool Oversight::stopped() const { return state_->stopped; }
 void Oversight::stop(bool stops, std::string_view by) {
     auto& state = *state_;
     state.stopped = stops;
-    for (const auto& agent : state.agents) agent.access->set_policy(state.policy(agent.role));
+    for (const auto& agent : state.agents) agent.access->set_policy(state.policy(agent.position, agent.level));
     if (stops) {
         state.books.approvals->stop(by);
         for (auto& [number, question] : std::exchange(state.asked, {})) question.answer.fail(openas::error_code::refused, "the person stopped the agents");
@@ -163,7 +206,7 @@ std::optional<Clock::time_point> Oversight::look() {
             if (!answered) continue;
             state.books.facts->record({.id = 0, .subject = answered->subject, .operation = "approve", .effect = openas::Effect::read, .actor = {openas::Kind::person, {}, {}}, .through = {}, .outcome = "done",
                                        .text = std::format("answered approval {} ({}'s `{}`): {}", answered->id, openas::short_form(answered->actor), answered->operation, said.choice == 1 ? "yes" : "no"),
-                                       .request = {}, .at = {}, .basis = "the person's own hand", .seal = {}});
+                                       .request = std::format(R"({{"op":"approve","approval":{},"answer":"{}"}})", answered->id, said.choice == 1 ? "yes" : "no"), .at = {}, .basis = "the person's own hand", .seal = {}});
         } else if (const auto of = std::ranges::find(state.asked, said.question, &std::pair<std::uint64_t, Asked>::first); of != state.asked.end()) {
             auto& question = of->second;
             question.answer.data(std::format(R"({{"choice":{},"text":{}}})", said.choice, kernel::json_text(question.choices.at(said.choice))));
@@ -185,12 +228,21 @@ std::optional<Clock::time_point> Oversight::look() {
     const std::size_t before = state.done.size();
     for (const auto& fact : state.books.facts->read({.since = state.read, .limit = State::kKept})) {
         state.read = fact.id;
-        if (fact.subject == "interface" || fact.operation == "approve") continue;
-        const auto request = mlibs::json::Document::parse(fact.request.empty() ? std::string("{}") : fact.request, "request");
+        if (fact.subject == "interface") continue;
+        auto request = mlibs::json::Document::parse(fact.request.empty() ? std::string("{}") : fact.request, "request");
+        std::string words, of;    // of an answer: whose question it was, "agent:ada"
+        if (fact.operation == "approve") {
+            const auto asked = request ? state.books.approvals->find(static_cast<std::uint64_t>(request->root()["approval"].integer().value_or(0))) : std::nullopt;
+            if (!asked || fact.outcome != "done") continue;
+            const bool yes = request->root()["answer"].text() != "no";
+            words = words_of_answer(yes, named(asked->actor), question_of(*asked, facts, state.locale).what, state.locale);
+            of = std::format(R"(,"of":{},"answer":"{}")", kernel::json_text(openas::short_form(asked->actor)), yes ? "yes" : "no");
+            request = mlibs::json::Document::parse(asked->request, "request");
+        }
         const auto window = request ? request->root()["window"].integer().value_or(0) : 0;
-        const auto words = words_of(fact.operation, fact.operation == "desktop.pointed" ? std::format(R"({{"why":{}}})", kernel::json_text(fact.text)) : fact.request, facts, state.locale).value_or(fact.operation);
-        state.done.push_back({fact.id, on, std::format(R"({{"number":{},"actor":{},"name":{},"operation":{},"words":{},"content":"title","outcome":{},"done":{},"text":{},"window":{},"at":{}}})", fact.id, kernel::json_text(openas::short_form(fact.actor)), kernel::json_text(named(fact.actor)), kernel::json_text(fact.operation),
-                                                       kernel::json_text(words), kernel::json_text(fact.outcome), fact.outcome == "done", kernel::json_text(fact.outcome == "done" ? std::string{} : fact.text), window, seconds(on))});
+        if (words.empty()) words = words_of(fact.operation, fact.operation == "desktop.pointed" ? std::format(R"({{"why":{}}})", kernel::json_text(fact.text)) : fact.request, facts, state.locale).value_or(fact.operation);
+        state.done.push_back({fact.id, on, std::format(R"({{"number":{},"actor":{},"name":{},"operation":{},"words":{},"content":"title","outcome":{},"done":{},"text":{},"window":{},"at":{}{}}})", fact.id, kernel::json_text(openas::short_form(fact.actor)), kernel::json_text(named(fact.actor)), kernel::json_text(fact.operation),
+                                                       kernel::json_text(words), kernel::json_text(fact.outcome), fact.outcome == "done", kernel::json_text(fact.outcome == "done" ? std::string{} : fact.text), window, seconds(on), of)});
         if (state.done.size() > State::kKept) state.done.pop_front();
     }
     // A moment for each thing done; what follows another within a quarter of a second, as a hand's way does, is one with it.

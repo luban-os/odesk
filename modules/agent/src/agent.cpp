@@ -2,6 +2,7 @@ module odesk.agent;
 
 import std;
 import openas;
+import mlibs.base64;
 import mlibs.json;
 import odesk.core;
 import osal.headless;
@@ -30,6 +31,11 @@ std::string listed(const auto& all, auto&& each) {
 
 std::string_view stands(const Window& w) { return w.put_away ? "put_away" : w.fullscreen ? "fullscreen" : w.maximized ? "maximized" : "placed"; }
 
+std::string json(const Startable& one) {
+    std::string out = std::format(R"({{"name":{},"title":{},"content":"title","summary":{})", json_text(one.name), json_text(one.title), json_text(one.summary));
+    if (one.installed) out += std::format(R"(,"version":{},"before":{},"publisher":{})", json_text(one.version), one.before.empty() ? std::string("null") : json_text(one.before), json_text(one.publisher));
+    return out + "}";
+}
 const Facts::Program* program_of(const Facts& facts, std::uint64_t run) {
     const auto found = std::ranges::find(facts.programs, run, &Facts::Program::run);
     return found == facts.programs.end() ? nullptr : &*found;
@@ -69,22 +75,10 @@ std::string json(const Facts& facts) {
                        listed(facts.programs, [](const Facts::Program& p) {
                            return std::format(R"({{"run":{},"name":{},"actor":{},"confined":{}{}}})", p.run, json_text(p.name), json_text(p.actor), json_text(p.confined), p.speaks.empty() ? std::string() : std::format(R"(,"speaks":{})", json_text(p.speaks)));
                        }),
-                       listed(facts.places, [](const Facts::Place& p) { return std::format(R"({{"name":{},"path":{},"actor":{},"role":{}}})", json_text(p.run.name), json_text(p.path), json_text(p.run.actor), json_text(p.run.role)); }));
+                       listed(facts.places, [](const Facts::Place& p) { return std::format(R"({{"name":{},"path":{},"actor":{},"position":{}}})", json_text(p.run.name), json_text(p.path), json_text(p.run.actor), json_text(p.run.position)); }));
 }
 
 namespace {
-
-std::string base64(std::span<const std::byte> bytes) {
-    constexpr std::string_view kDigits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string out;
-    out.reserve((bytes.size() + 2) / 3 * 4);
-    for (std::size_t i = 0; i < bytes.size(); i += 3) {
-        const auto at = [&](std::size_t n) { return i + n < bytes.size() ? std::to_integer<std::uint32_t>(bytes[i + n]) : 0u; };
-        const auto all = at(0) << 16 | at(1) << 8 | at(2);
-        for (std::size_t n = 0; n < 4; ++n) out += n <= bytes.size() - i ? kDigits[all >> (18 - 6 * n) & 63] : '=';
-    }
-    return out;
-}
 
 // ── a request's words ──
 
@@ -141,6 +135,95 @@ std::vector<kernel::Term> DesktopSubject::terms() const {
     for (const auto& w : facts.workspaces)
         if (!w.name.empty()) all.push_back({"workspace", w.name, std::format("workspace {}, {} windows", w.id, w.windows), std::format(R"({{"op":"desktop.show","workspace":{}}})", w.id)});
     return all;
+}
+
+// ── the desktop as a tree of what is on it ──
+
+namespace {
+
+// `window/3`: the number after this kind's name.
+std::optional<std::uint64_t> numbered(std::string_view address, std::string_view kind) {
+    if (!address.starts_with(kind) || address.size() <= kind.size() || address[kind.size()] != '/') return std::nullopt;
+    std::uint64_t number = 0;
+    const auto    digits = address.substr(kind.size() + 1);
+    const auto [end, bad] = std::from_chars(digits.data(), digits.data() + digits.size(), number);
+    return bad == std::errc{} && end == digits.data() + digits.size() ? std::optional(number) : std::nullopt;
+}
+
+}  // namespace
+
+std::optional<DesktopSubject::Place> DesktopSubject::place_of(const Request& request) const {
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 6> kWrites{{{"desktop.focus", "focused"}, {"desktop.move", "workspace"}, {"desktop.place", "at"}, {"desktop.stand", "as"}, {"desktop.show", "current"}, {"desktop.workspace", ""}}};
+    const auto        write = std::ranges::find(kWrites, std::string_view(request.op), &std::pair<std::string_view, std::string_view>::first);
+    const std::string property(write == kWrites.end() ? std::string_view{} : write->second);
+    if (const auto window = request["window"].integer()) return Place{.address = std::format("window/{}", *window), .property = property, .reach = {}};
+    if (const auto workspace = request["workspace"].integer()) return Place{.address = std::format("workspace/{}", *workspace), .property = property, .reach = {}};
+    if (const auto program = request["program"].integer()) return Place{.address = std::format("program/{}", *program), .property = {}, .reach = {}};
+    if (const auto agent = request["agent"].text()) return Place{.address = std::format("agent/{}", *agent), .property = {}, .reach = {}};
+    if (request.op == "desktop.request") return Place{.address = "interface", .property = {}, .reach = {}};
+    return Place{};
+}
+
+std::expected<std::vector<kernel::DesignNode>, std::string> DesktopSubject::children(std::string_view address) {
+    const auto facts = desktop_.facts();
+    std::vector<kernel::DesignNode> all;
+    const auto windows = [&](const auto& of) {
+        for (const auto& w : facts.windows)
+            if (of(w)) all.push_back({.address = std::format("window/{}", w.id), .kind = "window", .label = w.title, .children = 0});
+    };
+    if (address.empty()) {
+        for (const auto& w : facts.workspaces) all.push_back({.address = std::format("workspace/{}", w.id), .kind = "workspace", .label = w.name, .children = w.windows});
+        windows([](const Window& w) { return w.workspace == 0; });
+        for (const auto& p : facts.programs) all.push_back({.address = std::format("program/{}", p.run), .kind = "program", .label = p.name, .children = 0});
+        return all;
+    }
+    if (const auto workspace = numbered(address, "workspace"); workspace && std::ranges::contains(facts.workspaces, static_cast<int>(*workspace), &Facts::Workspace::id))
+        return windows([&](const Window& w) { return w.workspace == static_cast<int>(*workspace); }), all;
+    if (properties(address)) return all;
+    return std::unexpected(std::format("nothing on the desktop is at `{}`", address));
+}
+std::vector<kernel::NodeKind> DesktopSubject::kinds() const {
+    return {{.kind = "workspace", .summary = "where windows are arranged by a rule", .insert = {}, .remove = {}, .move = {}, .duplicate = {}},
+            {.kind = "window", .summary = "a window of a program's", .insert = {}, .remove = {}, .move = {}, .duplicate = {}},
+            {.kind = "program", .summary = "who has windows here", .insert = {}, .remove = {}, .move = {}, .duplicate = {}}};
+}
+std::expected<std::vector<kernel::DesignProperty>, std::string> DesktopSubject::properties(std::string_view address) {
+    using kernel::ValueType;
+    const auto facts = desktop_.facts();
+    std::vector<kernel::DesignProperty> all;
+    // `write`: the request but its last value, which is the new one.
+    const auto has = [&](std::string_view name, ValueType type, std::string value, std::string write = {}, std::string_view values = {}) {
+        all.push_back({.name = std::string(name), .type = type, .value = std::move(value), .values = std::string(values), .unit = {}, .minimum = {}, .maximum = {}, .write = write.empty() ? std::string{} : write + R"({"$value":{}}})", .computed = {}});
+    };
+    if (address.empty()) {
+        has("view", ValueType::text, json_text(facts.view)), has("current", ValueType::integer, std::format("{}", std::ranges::fold_left(facts.workspaces, 0, [](int current, const auto& w) { return w.current ? w.id : current; })), R"({"op":"desktop.show","workspace":)");
+        has("dark", ValueType::boolean, std::format("{}", facts.dark), R"({"op":"desktop.appearance","dark":)"), has("stopped", ValueType::boolean, std::format("{}", facts.stopped));
+        return all;
+    }
+    if (const auto number = numbered(address, "workspace")) {
+        const auto w = std::ranges::find(facts.workspaces, static_cast<int>(*number), &Facts::Workspace::id);
+        if (w != facts.workspaces.end()) {
+            has("name", ValueType::text, json_text(w->name), std::format(R"({{"op":"desktop.workspace","workspace":{},"name":)", w->id));
+            has("rule", ValueType::choice, json_text(w->rule), std::format(R"({{"op":"desktop.workspace","workspace":{},"rule":)", w->id), "tile stack");
+            return all;
+        }
+    }
+    if (const auto number = numbered(address, "window")) {
+        const auto w = std::ranges::find(facts.windows, *number, &Window::id);
+        if (w != facts.windows.end()) {
+            const auto* const program = program_of(facts, w->run);
+            has("title", ValueType::text, json_text(w->title)), has("program", ValueType::text, json_text(program ? program->name : "")), has("focused", ValueType::boolean, std::format("{}", w->focused));
+            has("workspace", ValueType::integer, std::format("{}", w->workspace), std::format(R"({{"op":"desktop.move","window":{},"workspace":)", w->id));
+            has("as", ValueType::choice, json_text(stands(*w)), std::format(R"({{"op":"desktop.stand","window":{},"as":)", w->id), "placed maximized fullscreen put_away");
+            has("at", ValueType::vector, rect(w->at), std::format(R"({{"op":"desktop.place","window":{},"at":)", w->id));
+            return all;
+        }
+    }
+    if (const auto number = numbered(address, "program")) {
+        const auto p = std::ranges::find(facts.programs, *number, &Facts::Program::run);
+        if (p != facts.programs.end()) return has("name", ValueType::text, json_text(p->name)), has("actor", ValueType::text, json_text(p->actor)), has("speaks", ValueType::text, json_text(p->speaks)), all;
+    }
+    return std::unexpected(std::format("nothing on the desktop is at `{}`", address));
 }
 
 void DesktopSubject::operate(std::string_view operation, const Request& request, Answer& answer) {
@@ -221,10 +304,16 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
         auto       picture = desktop_.picture(region);
         const auto png = osal::png({.width = static_cast<std::uint32_t>(picture.width), .height = static_cast<std::uint32_t>(picture.height), .pixels = std::move(picture.pixels)});
         if (picture.width <= 0 || picture.height <= 0) return wrong("nothing of the screen is there");
-        answer.data(std::format(R"({{"version":{},"width":{},"height":{},"mime":"image/png","base64":"{}"}})", facts.version, picture.width, picture.height, base64(png)));
+        answer.data(std::format(R"({{"version":{},"width":{},"height":{},"mime":"image/png","base64":"{}"}})", facts.version, picture.width, picture.height, mlibs::base64::encode(std::span(reinterpret_cast<const std::uint8_t*>(png.data()), png.size()))));
         return answer.result();
     }
-    if (operation == "desktop.request") return requests(*window, request, answer);
+    if (operation == "desktop.request") {
+        // Of a window's program; of none, the one that draws the desktop's interface.
+        const auto run = window ? std::optional{window->run} : desktop_.interface();
+        if (!run) return answer.fail(openas::error_code::not_found, "nothing draws this desktop's interface now: a window's program is asked with `window`");
+        const auto* const program = window ? program_of(facts, window->run) : nullptr;
+        return requests(*run, window ? program && !program->name.empty() ? program->name : window->title : "interface", request, answer);
+    }
     if (operation == "desktop.focus") {
         const auto before = std::ranges::find(facts.windows, true, &Window::focused);
         desktop_.focus(window->id);
@@ -244,10 +333,10 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
         const auto at = numbers(request["at"], 4);
         if (!at || (*at)[2] < 1 || (*at)[3] < 1) return wrong("a place is [x, y, width, height], logical pixels");
         if (!desktop_.place(window->id, {(*at)[0], (*at)[1], (*at)[2], (*at)[3]}))
-            return answer.fail(openas::error_code::refused, std::format("workspace {} arranges window {}", window->workspace, window->id), openas::exit_code::failed,
-                               std::format(R"([{{"why":"let its workspace leave windows where they are put","request":{{"op":"desktop.workspace","workspace":{0},"rule":"stack"}}}},{{"why":"free it upon the plane","request":{{"op":"desktop.move","window":{1},"workspace":0}}}}])",
-                                           window->workspace, window->id));
-        return done(place_of(*window), "at", rect({(*at)[0], (*at)[1], (*at)[2], (*at)[3]}), std::format(R"({{"op":"desktop.place","window":{},"at":{}}})", window->id, rect(window->at)));
+            return answer.fail(openas::error_code::refused, std::format("window {} cannot be put anywhere now: it takes the whole screen, or its workspace is not shown", window->id), openas::exit_code::failed,
+                               std::format(R"([{{"why":"let it stand as it was placed","request":{{"op":"desktop.stand","window":{0},"as":"placed"}}}},{{"why":"see it","request":{{"op":"desktop.focus","window":{0}}}}}])", window->id));
+        const auto put = desktop_.facts();  // where the workspace arranges its windows, the size is its rule's
+        return done(place_of(*window), "at", rect(std::ranges::find(put.windows, window->id, &Window::id)->at), std::format(R"({{"op":"desktop.place","window":{},"at":{}}})", window->id, rect(window->at)));
     }
     if (operation == "desktop.stand") {
         const auto as = request["as"].text().value_or("");
@@ -290,6 +379,7 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
     if (operation == "desktop.dismiss") {
         const auto run = request["program"].integer().value_or(0);
         if (run <= 0 || !desktop_.dismiss(static_cast<std::uint64_t>(run))) return answer.fail(openas::error_code::not_found, std::format("there is no program {}", run));
+        std::erase_if(runs_, [&](const Runs& one) { return one.run == static_cast<std::uint64_t>(run); });
         return done(std::format("program/{}", run), "", "", "");
     }
     if (operation == "desktop.pointed") {
@@ -340,6 +430,40 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
         return oversight_->ask({.actor = request.actor, .text = text, .why = request["why"].text().value_or(""), .choices = std::move(choices),
                                 .until = std::chrono::steady_clock::now() + std::chrono::milliseconds{std::llround(most * 1e3)}, .answer = answer.later()});
     }
+    if (operation == "desktop.level") {
+        if (!oversight_) return answer.fail(openas::error_code::not_found, "no agent works here");
+        const auto name = request["agent"].text().value_or("");
+        const auto given = request["level"].text();
+        const auto level = given ? control::parse_level(*given) : std::nullopt;
+        if (given && !level) return wrong("a level is `observe`, `propose`, `edit` or `open`");
+        const auto was = oversight_->level(request.actor, name, level);
+        if (!was) return answer.fail(openas::error_code::refused, was.error());
+        const auto says = [&](std::optional<control::Level> one) { return std::format(R"({{"op":"desktop.level","agent":{}{}}})", json_text(name), one ? std::format(R"(,"level":"{}")", control::level_name(*one)) : std::string{}); };
+        return done(std::format("agent/{}", name), "level", level ? json_text(control::level_name(*level)) : std::string("null"), says(*was));
+    }
+    if (operation == "desktop.grants" || operation == "desktop.grant" || operation == "desktop.take_back") {
+        if (!oversight_) return answer.fail(openas::error_code::not_found, "no agent works here");
+        const auto written = [](const Oversight::Given& each) { return std::format(R"({{"number":{},"grant":{},"by":{}}})", each.number, json_text(openas::format(each.grant)), json_text(each.by)); };
+        const auto refused = [&](std::string_view why) { answer.fail(openas::error_code::refused, why, openas::exit_code::failed, R"([{"why":"who may what here","request":{"op":"desktop.grants"}}])"); };
+        if (operation == "desktop.grants") {
+            answer.data(std::format(R"({{"you":{},"position":{},"grants":{}}})", json_text(openas::short_form(request.actor)), json_text(name_of(oversight_->position_of(request.actor))), listed(oversight_->granted(), written)));
+            return answer.result();
+        }
+        if (operation == "desktop.grant") {
+            auto what = openas::parse_grant(request["grant"].text().value_or(""));
+            if (!what) return wrong("`grant` is written as openas writes one: `agent:dev=external@desktop.close#desktop/window/3`");
+            if (const auto seconds = request["for"].number()) {
+                if (*seconds < 1 || *seconds > 86400.0 * 365) return wrong("`for` is in seconds, at most a year");
+                what->until = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()) + std::chrono::seconds{std::llround(*seconds)};
+            }
+            const auto number = oversight_->grant(request.actor, *std::move(what));
+            if (!number) return refused(number.error());
+            return done(std::format("grant/{}", *number), "grant", json_text(openas::format(oversight_->granted().back().grant)), std::format(R"({{"op":"desktop.take_back","number":{}}})", *number));
+        }
+        const auto was = oversight_->take_back(request.actor, static_cast<std::uint64_t>(std::max<std::int64_t>(0, request["number"].integer().value_or(0))));
+        if (!was) return refused(was.error());
+        return done(std::format("grant/{}", was->number), "grant", "null", std::format(R"({{"op":"desktop.grant","grant":{}}})", json_text(openas::format(was->grant))));
+    }
     if (operation == "desktop.stop" || operation == "desktop.go_on") {
         if (!oversight_) return answer.fail(openas::error_code::not_found, "no agent works here");
         const bool stops = operation == "desktop.stop";
@@ -347,6 +471,18 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
         if (oversight_->stopped() != stops) oversight_->stop(stops, openas::short_form(request.actor));
         return done("", "stopped", stops ? "true" : "false", {});
     }
+    if (operation == "desktop.programs") {
+        const auto wanted = plain(request["words"].text().value_or(""));
+        auto       all = oversight_ && oversight_->programs() ? oversight_->programs()->all() : std::vector<Startable>{};
+        std::erase_if(all, [&](const Startable& one) {
+            const auto of = plain(std::format("{} {} {}", one.name, one.title, one.summary));
+            return std::ranges::any_of(wanted | std::views::split(' '), [&](const auto word) { return !of.contains(std::string_view{word}); });
+        });
+        answer.data(std::format(R"({{"programs":{}}})", listed(all, [](const Startable& one) { return json(one); })));
+        return answer.result();
+    }
+    if (operation == "desktop.start") return starts(facts, request, answer);
+    if (operation == "desktop.install" || operation == "desktop.previous" || operation == "desktop.uninstall") return installs(operation, request, answer);
     if (operation == "desktop.input") {
         const auto does = request["does"];
         // All of it is read before any is done.
@@ -397,6 +533,7 @@ namespace {
 
 constexpr auto kPatience = std::chrono::seconds{30};     // for a program to answer
 constexpr auto kIdle = std::chrono::minutes{5};          // a conversation nobody uses is ended
+constexpr auto kComesIn = std::chrono::seconds{30};      // a program that was started has shown itself by then
 
 opensal::surface::May may_of(openas::Effect most) {
     using opensal::surface::May;
@@ -411,55 +548,202 @@ opensal::surface::May may_of(openas::Effect most) {
 
 }  // namespace
 
-void DesktopSubject::requests(const Window& window, const Request& request, Answer& answer) {
-    const auto wrong = [&](std::string_view text) { answer.fail(openas::error_code::invalid_argument, text); };
-    const auto says = request["says"];
-    if (!says.is_object() || !says["op"].is_string()) return wrong(R"(`says` is a request of the program's protocol: {"op":"describe"})");
-    if (says["actor"] || says["id"]) return wrong("who asks, and the request's number, are said by the desktop");
-    const auto& actor = request.actor;
-    const auto  who = openas::short_form(actor);
-    auto        found = std::ranges::find_if(conversations_, [&](const auto& one) { return one->run == window.run && one->who == who && !one->inbox->over(); });
+void DesktopSubject::converses(std::uint64_t run, const std::string& who, openas::Effect most, std::string says, std::function<void(const Conversation::Asked&)> then) {
+    const auto asked = std::make_shared<Conversation::Asked>();
+    asked->then = std::move(then);
+    const auto fails = [&](std::string why, std::string_view code = openas::error_code::failed) { asked->failed = std::move(why), asked->code = code, asked->over = true, asked->then(*asked); };
+    auto found = std::ranges::find_if(conversations_, [&](const auto& one) { return one->run == run && one->who == who && one->most == most && !one->inbox->over(); });
     if (found == conversations_.end()) {
-        auto end = desktop_.read(window.run, who, may_of(oversight_ ? oversight_->most(actor) : openas::Effect::external));
-        if (!end)
-            return answer.fail(openas::error_code::not_found, end.error(), openas::exit_code::failed,
-                               std::format(R"([{{"why":"look at what it shows","request":{{"op":"desktop.picture","window":{}}}}}])", window.id));
+        auto end = desktop_.read(run, who, may_of(most));
+        if (!end) return fails(end.error(), openas::error_code::not_found);
         auto made = std::make_unique<Conversation>();
-        made->run = window.run, made->who = who, made->end = *std::move(end);
+        made->run = run, made->who = who, made->most = most, made->end = *std::move(end);
         made->inbox = std::make_unique<osal::link::Inbox>(made->end, [&desktop = desktop_] { desktop.wake(); });
         conversations_.push_back(std::move(made));
         found = std::prev(conversations_.end());
     }
     Conversation& conversation = **found;
     conversation.used = std::chrono::steady_clock::now();
-    const auto asked = std::make_shared<Conversation::Asked>(std::string{}, conversation.used + kPatience, answer.later());
-    const auto line = conversation.exchange.ask(says.dump(), [asked, run = conversation.run](std::string_view record, bool last) {
+    asked->until = conversation.used + kPatience;
+    const auto line = conversation.exchange.ask(says, [asked](std::string_view record, bool last) {
         if (asked->over) return;
-        asked->records += (asked->records.empty() ? "" : ",") + std::string(record);
-        if (!last) return;
-        asked->answer.data(std::format(R"({{"run":{},"content":"program","answers":[{}]}})", run, asked->records));
-        asked->answer.result(), asked->over = true;
+        asked->records.emplace_back(record);
+        if (last) asked->over = true, asked->then(*asked);
     });
-    if (!line) return asked->answer.fail(openas::error_code::invalid_argument, line.error());
+    if (!line) return fails(line.error());
     for (std::string_view left = *line; !left.empty(); left.remove_prefix(std::min(left.size(), osal::link::End::kMostBytes)))
-        if (!conversation.end->send(std::as_bytes(std::span(left.substr(0, osal::link::End::kMostBytes))))) return asked->answer.fail(openas::error_code::failed, "the program is gone");
+        if (!conversation.end->send(std::as_bytes(std::span(left.substr(0, osal::link::End::kMostBytes))))) return fails("the program is gone");
     conversation.asked.push_back(asked);
+}
+
+namespace {
+
+// What a program said last of a request that it did not do: openas's word for it (its `code`); "" where it did it.
+std::string refused_as(const std::vector<std::string>& records) {
+    for (const auto& line : records)
+        if (const auto record = mlibs::json::Document::parse(line, "record"); record && record->root()["kind"].text() == "error") return std::string(record->root()["code"].text().value_or("failed"));
+    return {};
+}
+// An operation as a program describes it: its effect, and what it says of it.
+struct Described {
+    openas::Effect effect { openas::Effect::external };
+    std::string    summary;
+};
+std::optional<Described> described(const std::vector<std::string>& records, std::string_view operation) {
+    std::optional<Described> out;
+    const auto               looks = [&](this const auto& self, mlibs::json::Node node) -> void {
+        if (out) return;
+        if (node.is_object()) {
+            if (node["name"].text() == operation && node["effect"].is_string()) {
+                const auto effect = openas::parse_effect(*node["effect"].text());
+                out = Described{effect.value_or(openas::Effect::external), std::string(node["description"].text().value_or(node["summary"].text().value_or("")))};
+                return;
+            }
+            for (const auto& [key, value] : node.members()) self(value);
+        } else if (node.is_array()) {
+            for (const auto& value : node.items()) self(value);
+        }
+    };
+    for (const auto& line : records)
+        if (const auto record = mlibs::json::Document::parse(line, "record")) looks(record->root());
+    return out;
+}
+
+}  // namespace
+
+// A program is asked for whoever asks the desktop, up to the most they may do there. What is beyond that, or what the
+// program would have its person asked about, the person is asked here, by the core's own words: a yes is for that one
+// request, which then goes again as one that is allowed. A program is never told by an agent that its person agreed.
+void DesktopSubject::requests(std::uint64_t run, std::string_view program, const Request& request, Answer& answer) {
+    const auto wrong = [&](std::string_view text) { answer.fail(openas::error_code::invalid_argument, text); };
+    const auto says = request["says"];
+    if (!says.is_object() || !says["op"].is_string()) return wrong(R"(`says` is a request of the program's protocol: {"op":"describe"})");
+    if (says["actor"] || says["re"]) return wrong("who asks, and the request's `re`, are said by the desktop");
+    if (says["answer"]) return wrong("whether the person agreed is the desktop's to say: ask as if nobody had, and they are asked where that is needed");
+    const auto who = openas::short_form(request.actor);
+    const auto most = oversight_ ? oversight_->most(request.actor) : openas::Effect::external;
+    const auto later = std::make_shared<Answer>(answer.later());
+    const auto passes_on = [later, run](const Conversation::Asked& came) {
+        if (!came.failed.empty()) return later->fail(came.code, came.failed);
+        std::string records;
+        for (const auto& one : came.records) records += (records.empty() ? "" : ",") + one;
+        later->data(std::format(R"({{"run":{},"content":"program","answers":[{}]}})", run, records));
+        later->result();
+    };
+    const std::string asks = says.dump();
+    auto* const       approvals = oversight_ ? oversight_->books().approvals.get() : nullptr;
+    if (const auto approval = request["approval"].integer(); approval && *approval > 0 && approvals) {
+        if (!approvals->admits(static_cast<std::uint64_t>(*approval), openas::format(request.actor), request.op, {}, {}, request.document->root().dump()))
+            return later->fail(openas::error_code::refused, std::format("approval {} does not let this run: it waits, was refused or used, or was given for another request", *approval), openas::exit_code::failed,
+                               std::format(R"([{{"why":"how it stands","request":{{"op":"approvals","approval":{}}}}}])", *approval));
+        // The yes is told to the program as its person's.
+        return converses(run, who, openas::Effect::external, asks.substr(0, asks.size() - 1) + R"(,"answer":"yes"})", passes_on);
+    }
+    const bool may_ask = approvals && request.actor.kind != openas::Kind::person && !oversight_->stopped();
+    converses(run, who, most, asks, [=, this, program = std::string(program), operation = std::string(*says["op"].text()), actor = request.actor, line = request.document->root().dump(), op = request.op](const Conversation::Asked& came) {
+        const auto code = came.failed.empty() ? refused_as(came.records) : std::string{};
+        if (!may_ask || (code != openas::error_code::needs_answer && code != openas::error_code::refused)) return passes_on(came);
+        // What it would do, by the program's own catalog, says whether it was the effect that kept it.
+        converses(run, who, most, std::format(R"({{"op":"describe","operation":{}}})", kernel::json_text(operation)), [=, this, records = came](const Conversation::Asked& answered) {
+            const auto is = answered.failed.empty() ? described(answered.records, operation) : std::nullopt;
+            if (!is || (code == openas::error_code::refused && is->effect <= most)) return passes_on(records);
+            const auto id = oversight_->books().approvals->ask({.id = 0, .subject = "desktop", .operation = op, .request = line, .actor = actor, .effect = is->effect,
+                                                                .basis = std::format("{}: {}", program, is->summary), .state = {}, .scope = {}, .by = {}, .through = {}, .via = {}, .about = {}});
+            desktop_.wake();
+            later->data(std::format(R"({{"pending":{}}})", id));
+            later->fail(openas::error_code::needs_answer, std::format("`{}` waits for the person's answer: approval {}. Go on with other work; send this request again with \"approval\":{} once it is granted", operation, id, id),
+                        openas::exit_code::needs_answer, std::format(R"([{{"why":"whether it is answered","request":{{"op":"approvals","approval":{}}}}}])", id));
+        });
+    });
 }
 
 // What a program answered goes to who asked; one that does not answer in time is answered for.
 void DesktopSubject::hears(Conversation& conversation) {
     while (const auto received = conversation.inbox->next()) conversation.exchange.hear({reinterpret_cast<const char*>(received->bytes.data()), received->bytes.size()});
     const auto now = std::chrono::steady_clock::now();
-    for (const auto& one : conversation.asked) {
+    // (One that is over may ask again in another conversation.)
+    for (const auto& one : std::vector(conversation.asked)) {
         if (one->over || (!conversation.inbox->over() && now < one->until)) continue;
-        one->answer.fail(conversation.inbox->over() ? openas::error_code::failed : openas::error_code::timeout, conversation.inbox->over() ? "the program ended the conversation" : "the program does not answer");
-        one->over = true;
+        one->failed = conversation.inbox->over() ? "the program ended the conversation" : "the program does not answer", one->over = true;
+        one->then(*one);
     }
     std::erase_if(conversation.asked, [](const auto& one) { return one->over; });
 }
 
+// ── programs, started and installed ──
+
+void DesktopSubject::starts(const Facts& facts, const Request& request, Answer& answer) {
+    static std::atomic<std::uint64_t> places{0};
+    Programs* const programs = oversight_ ? oversight_->programs() : nullptr;
+    if (!programs) return answer.fail(openas::error_code::not_found, "no program is started by this desktop");
+    const std::string        name(request["name"].text().value_or(""));
+    std::vector<std::string> arguments;
+    for (const auto& word : request["arguments"].items()) {
+        if (!word.text()) return answer.fail(openas::error_code::invalid_argument, "`arguments` is a list of texts");
+        arguments.emplace_back(*word.text());
+    }
+    // It comes in at a place of its own, which says who it is and on whose behalf it runs, and lets nobody else in.
+    const bool person = request.actor.kind == openas::Kind::person;
+    const auto all = programs->all();
+    const auto known = std::ranges::find(all, name, &Startable::name);
+    Begins     one{.place = oversight_->folder() / std::format("start-{}", ++places), .name = name, .title = known == all.end() ? name : known->title, .actor = person ? std::string{} : openas::short_form(request.actor), .were = {},
+                   .until = std::chrono::steady_clock::now() + kComesIn, .ended = {}, .answer = answer.later()};
+    std::ranges::transform(facts.programs, std::back_inserter(one.were), &Facts::Program::run);
+    const std::string position(person ? std::string_view{} : name_of(oversight_->position_of(request.actor)));
+    if (const auto listens = desktop_.listen(one.place, {.name = name, .actor = one.actor, .confined = {}, .position = position}); !listens) return one.answer.fail(openas::error_code::failed, listens.error());
+    auto started = programs->start(name, std::move(arguments), one.place);
+    if (!started) {
+        (void)desktop_.listens_no_more(one.place);
+        return one.answer.fail(openas::error_code::failed, started.error(), openas::exit_code::failed, R"([{"why":"what can be started","request":{"op":"desktop.programs"}}])");
+    }
+    one.ended = std::move(*started);
+    begins_.push_back(std::move(one));
+}
+void DesktopSubject::installs(std::string_view operation, const Request& request, Answer& answer) {
+    Programs* const programs = oversight_ ? oversight_->programs() : nullptr;
+    if (!programs) return answer.fail(openas::error_code::not_found, "no program is installed by this desktop");
+    const std::string name(request["name"].text().value_or(""));
+    if (operation == "desktop.uninstall") {
+        if (const auto gone = programs->uninstall(name); !gone) return answer.fail(openas::error_code::not_found, gone.error());
+        answer.changed("application/" + name, "version", "remove", "null");
+        answer.data(std::format(R"({{"uninstalled":{}}})", json_text(name)));
+        return answer.result();
+    }
+    const auto placed = operation == "desktop.previous" ? programs->previous(name)
+                                                        : programs->install(std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(request["file"].text().value_or("").data()), request["file"].text().value_or("").size())),
+                                                                            request["publisher"].text().transform([](const auto& key) { return std::string(key); }));
+    if (!placed) return answer.fail(openas::error_code::failed, placed.error());
+    const auto undo = placed->before.empty() ? std::format(R"({{"op":"desktop.uninstall","name":{}}})", json_text(placed->name)) : std::format(R"({{"op":"desktop.previous","name":{}}})", json_text(placed->name));
+    answer.changed("application/" + placed->name, "version", "set", json_text(placed->version));
+    answer.undo(undo);
+    answer.data(std::format(R"({{"installed":{},"undo":{}}})", json(*placed), undo));
+    answer.result();
+}
+
 void DesktopSubject::poll() {
-    for (const auto& one : conversations_) hears(*one);
+    if (!begins_.empty()) {
+        const auto facts = desktop_.facts();
+        const auto now = std::chrono::steady_clock::now();
+        std::erase_if(begins_, [&](Begins& one) {
+            const auto came = std::ranges::find_if(facts.programs, [&](const Facts::Program& program) { return program.name == one.name && program.actor == one.actor && !std::ranges::contains(one.were, program.run); });
+            const auto ended = came == facts.programs.end() && one.ended ? one.ended() : std::nullopt;
+            if (came == facts.programs.end() && !ended && now < one.until) return false;
+            (void)desktop_.listens_no_more(one.place);
+            if (came == facts.programs.end()) {
+                one.answer.fail(openas::error_code::failed, ended ? std::format("`{}` ended with {} before it showed anything", one.name, *ended) : std::format("`{}` was started and did not come in within {} s", one.name, std::chrono::duration_cast<std::chrono::seconds>(kComesIn).count()));
+                return true;
+            }
+            const auto undo = std::format(R"({{"op":"desktop.dismiss","program":{}}})", came->run);
+            one.answer.changed(std::format("program/{}", came->run), "", "insert", json_text(one.name));
+            one.answer.undo(undo);
+            one.answer.data(std::format(R"({{"version":{},"program":{},"name":{},"undo":{}}})", facts.version, came->run, json_text(one.name), undo));
+            one.answer.result();
+            if (one.ended) runs_.push_back({.run = came->run, .title = one.title, .ended = std::move(one.ended)});
+            return true;
+        });
+    }
+    ends();
+    for (std::size_t index = 0; index < conversations_.size(); ++index) hears(*conversations_[index]);    // hearing one may begin another
     std::erase_if(conversations_, [now = std::chrono::steady_clock::now()](const auto& one) { return one->asked.empty() && (one->inbox->over() || now - one->used > kIdle); });
     if (waits_.empty()) return;
     const auto version = desktop_.version();
@@ -474,10 +758,25 @@ void DesktopSubject::poll() {
         return true;
     });
 }
+void DesktopSubject::ends() {
+    const auto goes = [](const Runs& one) { return one.until != std::chrono::steady_clock::time_point{}; };
+    if (runs_.empty() || (std::exchange(seen_, desktop_.version()) == desktop_.version() && std::ranges::none_of(runs_, goes))) return;
+    const auto facts = desktop_.facts();
+    const auto now = std::chrono::steady_clock::now();
+    std::erase_if(runs_, [&](Runs& one) {
+        if (std::ranges::contains(facts.programs, one.run, &Facts::Program::run)) return false;
+        if (!goes(one)) one.until = now + kComesIn;
+        const auto code = one.ended();
+        if (code && *code != 0 && oversight_) oversight_->ended(one.title);
+        return code || now >= one.until;
+    });
+}
 std::optional<std::chrono::steady_clock::time_point> DesktopSubject::next() const {
     std::optional<std::chrono::steady_clock::time_point> first;
     const auto by = [&](std::chrono::steady_clock::time_point until) { first = first ? std::min(*first, until) : until; };
     for (const auto& one : waits_) by(one.until);
+    if (!begins_.empty() || std::ranges::any_of(runs_, [](const Runs& one) { return one.until != std::chrono::steady_clock::time_point{}; }))
+        by(std::chrono::steady_clock::now() + std::chrono::milliseconds{100});    // whether it ended is looked for
     for (const auto& one : conversations_)
         for (const auto& asked : one->asked) by(asked->until);
     return first;

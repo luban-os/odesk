@@ -18,8 +18,9 @@ odesk.core       = { path = "../core" }
 odesk.client     = { path = "../client" }  # the catalogs: what may be asked
 xdesk.xdesk-layout = { path = "../layout" }
 openwx.openwx    = { path = "../openwx" }
-meng.agent       = { git = "https://github.com/meng-engine/magent", rev = "ea4abe8e50682e04c76206b5c6544b03387c8071", features = ["host"] }
-mlibs.json       = { git = "https://github.com/meng-engine/mlibs", rev = "e05e0be3d5a55177f33a4b91c75a191fce3cbcfc" }  # the commit magent names
+meng.agent       = { git = "https://github.com/meng-engine/magent", rev = "f14feb8c4f852f6293003adf2b73b94621105cdb", features = ["host"] }
+mlibs.json       = { git = "https://github.com/meng-engine/mlibs", rev = "eb9f197adfa7bbe02324a17d43b82310ae8a35de" }  # the commit magent names
+mlibs.utils      = { git = "https://github.com/meng-engine/mlibs", rev = "eb9f197adfa7bbe02324a17d43b82310ae8a35de" }  # base64
 openlifa.openas  = "0.2.8"
 openlifa.opensal = "0.8.1"
 osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "f5fcbb7001b585b4368af60cc00663f4ebc98d95" }
@@ -30,5 +31,5 @@ programs = "directory"
 [dev-dependencies]
 osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "f5fcbb7001b585b4368af60cc00663f4ebc98d95" }
 nlohmann.json    = "3.12.0"
-openlifa.opendesk-conformance = { git = "https://github.com/openlifa/opendesk", rev = "4cdfe516e11ebf553d544db16428b7c59c883447" }
-mcpplibs.mtest   = "0.11.6"
+openlifa.opendesk-conformance = { git = "https://github.com/openlifa/opendesk", rev = "c5113d6d5b2ac69a86d661b4863d7ad0997de561" }
+mcpplibs.mtest   = "0.11.7"

@@ -2,12 +2,14 @@
 // drawn without a screen: what a person sees is the facts, what they press is an operation, and what is under way moves.
 import std;
 import mcpplibs.mtest;
+import meng.agent;
 import mlibs.i18n;
 import mlibs.i18n.cldr;
 import omui.core;
 import omui.host.headless;
 import omui.ui.palette;
 import omui.view;
+import openas;
 import odesk.shell;
 import workbench;
 import workbench.cts;
@@ -44,7 +46,7 @@ std::string window(int number, std::string_view title, std::string_view at, bool
 Facts facts(std::uint64_t version, std::string_view windows, std::uint64_t log = 0, std::string_view view = "workspace") {
     auto value = omui::parse_json(std::format(R"({{"version":{},"view":"{}","screen":[800,600],"camera":[0,0,1],"current":1,"front":{{"window":1,"title":"A letter","program":"notes"}},"trusted":[0,0,120,36],"stopped":false,
         "waiting":0,"log":{},"workspaces":[{{"workspace":1,"name":"","rule":"tile","windows":1,"at":[0,0,800,600],"current":true}},{{"workspace":2,"name":"Letters","rule":"tile","windows":0,"at":[0,0,800,600],"current":false}}],
-        "windows":[{}],"programs":[{{"run":1,"name":"notes","actor":"","confined":""}}],"places":[{{"name":"person","path":"","actor":"","role":""}},{{"name":"ada","path":"","actor":"agent:ada","role":"ordinary"}}]}})", version, view, log, windows));
+        "windows":[{}],"programs":[{{"run":1,"name":"notes","actor":"","confined":""}}],"places":[{{"name":"person","path":"","actor":"","position":"owner"}},{{"name":"ada","path":"","actor":"agent:ada","position":""}}]}})", version, view, log, windows));
     expect(fatal(value.has_value()));
     auto out = facts_of(*std::move(value));
     expect(fatal(out.has_value()));
@@ -57,9 +59,9 @@ struct Table {
     StandIn        desk;
     Interface      interface;
 
-    explicit Table(std::vector<std::filesystem::path> given = {plugins()})
+    explicit Table(std::vector<std::filesystem::path> given = {plugins()}, std::filesystem::path own = {})
         : ground{{.size = {800, 600}, .background = omui::Color::transparent()}}, over{{.size = {800, 600}, .background = omui::Color::transparent()}},
-          interface{ground.runtime(), over.runtime(), {.plugins = std::move(given), .clock = [this] { return clock; }, .local = [](std::int64_t at) { return at; }}} {
+          interface{ground.runtime(), over.runtime(), {.plugins = std::move(given), .own = std::move(own), .clock = [this] { return clock; }, .local = [](std::int64_t at) { return at; }}} {
         interface.meets(desk);
         interface.told(facts(1, window(1, "A letter", "[0,36,800,564]", true)));
         over.settle(omui::seconds(1));
@@ -92,6 +94,104 @@ UTest Shell__TheBarIsTheFacts{"Shell.TheBarIsTheFacts", tag{"shell"}, [] {
     // A press is the operation an agent would ask.
     table.over.click("bar.overview");
     expect(table.desk.times(R"("op":"desktop.overview")") == 1);
+}};
+
+UTest Shell__AKeyOpensWhatFinds{"Shell.AKeyOpensWhatFinds", tag{"shell"}, [] {
+    Table table;
+    // The desktop has the interface typed to at Super and the space bar, and leaves it the key.
+    table.over.key(omui::Key::space, omui::Modifiers{omui::Modifier::meta});
+    table.over.settle(omui::seconds(1));
+    expect(table.over.bounds("find.field").width > 0) << "it is open";
+    expect(table.desk.times(R"({"op":"interface.type","on":true})") == 1) << "and typed to";
+    // What is typed goes in it at once, and Enter does what is found first.
+    table.over.type("a letter");
+    table.over.settle(omui::seconds(1));
+    table.over.key(omui::Key::enter);
+    table.over.settle(omui::seconds(1));
+    expect(table.desk.times(R"("op":"desktop.focus")") == 1) << "the window of that name: " << table.desk.asked.back();
+    expect(table.desk.times(R"({"op":"interface.type","on":false})") == 1) << "and it is shut";
+    // Again, and away with it by the same key, or by Escape.
+    table.over.key(omui::Key::space, omui::Modifiers{omui::Modifier::meta}), table.over.settle(omui::seconds(1));
+    table.over.key(omui::Key::space, omui::Modifiers{omui::Modifier::meta}), table.over.settle(omui::seconds(1));
+    expect(table.desk.times(R"({"op":"interface.type","on":false})") == 2);
+    table.over.key(omui::Key::space, omui::Modifiers{omui::Modifier::meta}), table.over.settle(omui::seconds(1));
+    table.over.key(omui::Key::escape), table.over.settle(omui::seconds(1));
+    expect(table.desk.times(R"({"op":"interface.type","on":false})") == 3);
+}};
+
+UTest Shell__WhatFindsStartsPrograms{"Shell.WhatFindsStartsPrograms", tag{"shell"}, [] {
+    Table table;
+    table.desk.answers[R"("op":"desktop.programs")"] = R"({"programs":[{"name":"tally","title":"Tally","summary":"Counts up to a goal","version":"0.1.0"}]})";
+    table.over.key(omui::Key::space, omui::Modifiers{omui::Modifier::meta});
+    table.over.settle(omui::seconds(1));
+    table.over.type("tally");
+    table.over.settle(omui::seconds(1));
+    table.over.key(omui::Key::enter);
+    table.over.settle(omui::seconds(1));
+    expect(table.desk.times(R"({"op":"desktop.start","name":"tally"})") == 1) << table.desk.asked.back();
+    expect(table.desk.times(R"("op":"interface.type","on":false)") == 1) << "found, and done";
+}};
+
+UTest Shell__HowItStandsIsAText{"Shell.HowItStandsIsAText", tag{"shell"}, [] {
+    const auto two = facts(7, window(1, "A letter", "[0,36,400,300]") + "," + window(2, "Another", "[400,36,400,300]"));
+    const auto stands = stands_of(two.all);
+    expect(stands == stands_of(facts(8, window(5, "A letter", "[0,36,400,300]") + "," + window(6, "Another", "[400,36,400,300]")).all)) << "a window's number is this run's alone:\n" << stands;
+    const auto same = requests_for(stands, two.all);
+    expect(same && same->empty()) << "nothing is asked where it stands so";
+    // One was put away, the other moved, a workspace called otherwise: each is asked back, by its number now.
+    auto other = two.all;
+    auto windows = *other.get("windows")->list();
+    windows[0].set("as", std::string("put_away")), windows[1].set("workspace", 2);
+    auto spaces = *other.get("workspaces")->list();
+    spaces[1].set("name", std::string("Notes"));
+    other.set("windows", Value(std::move(windows))).set("workspaces", Value(std::move(spaces))).set("dark", true);
+    const auto back = requests_for(stands, other);
+    expect(fatal(back.has_value()));
+    expect(*back == std::vector<std::string>{R"({"op":"desktop.appearance","dark":false})", R"({"op":"desktop.workspace","workspace":2,"name":"Letters","rule":"tile"})", R"({"op":"desktop.stand","window":1,"as":"placed"})", R"({"op":"desktop.move","window":2,"workspace":1})"})
+        << (*back | std::views::join_with('\n') | std::ranges::to<std::string>());
+    expect(!requests_for("no JSON", two.all));
+}};
+
+UTest Shell__TheDesktopIsChangedAsItRuns{"Shell.TheDesktopIsChangedAsItRuns", tag{"shell"}, [] {
+    const auto own = temp_dir() / "own-interface";
+    std::error_code failed;
+    std::filesystem::remove_all(own, failed);
+    Table table{{plugins()}, own};
+    expect(table.interface.troubles().empty()) << (table.interface.troubles().empty() ? "" : table.interface.troubles().front());
+    expect(fatal(table.interface.design() != nullptr));
+    table.over.settle(omui::seconds(1));
+    expect(table.over.text("bar.time") == "10:00") << "it begins as it is shipped";
+    meng::agent::SubjectSession ada{{table.interface.design()}, {.actor = {openas::Kind::agent, "ada", {}}, .changes = std::make_shared<meng::agent::Changes>()}};
+    const auto asks = [&](std::string_view line) {
+        const auto answered = meng::agent::answer_to(ada, line);
+        table.over.settle(omui::seconds(1));
+        return answered;
+    };
+    const auto all = [](const auto& answered) { return answered.records | std::views::join | std::ranges::to<std::string>(); };
+    // The text a person reads in the bar is another at once, and what they had open stays open.
+    table.does("interface.open", Value{}.set("view", std::string("watch")));
+    const auto edited = asks(R"({"op":"plugin.edit","path":"bar/ui/bar.view.xdef.ts","find":"{ expr: \"time.text\" }","put":"{ expr: \"format('at {}', time.text)\" }"})");
+    expect(edited.exit_code == 0 && table.over.text("bar.time") == "at 10:00") << table.over.text("bar.time") << all(edited);
+    // What would not be shown is refused and says why; nothing is another.
+    const auto refused = asks(R"({"op":"plugin.edit","path":"bar/ui/bar.view.xdef.ts","find":"time.text","put":"hour.text"})");
+    expect(refused.exit_code != 0 && all(refused).contains("hour") && table.over.text("bar.time") == "at 10:00") << all(refused);
+    expect(table.interface.troubles().empty()) << "and the person is not troubled with it";
+    // A plugin nobody shipped stands where it says, and goes with its undo.
+    const auto made = asks(R"({"op":"plugin.edit","files":{"corner/corner.app.xdef.ts":"import { defineApp } from \"omui/define\";\nexport default defineApp({ name: \"corner\", version: \"0.1.0\", places: { desk: { notices: [{ id: \"corner\", view: \"ui/corner.view.xdef.ts\" }] } }, effects: [\"read\"] });\n","corner/ui/corner.view.xdef.ts":"import { defineView } from \"openmui/define\";\nexport default defineView({ omui: \"0.1\", view: { name: \"corner\", signals: { state: { type: \"map\", provided: true } }, root: { type: \"text\", id: \"corner.words\", props: { text: { expr: \"state.front.title\" } } } } });\n"}})");
+    expect(made.exit_code == 0 && table.over.text("corner.words") == "A letter") << all(made);
+    expect(asks(R"({"op":"undo"})").exit_code == 0 && table.over.bounds("corner.words").width == 0) << "it is gone";
+    // On a branch the bar and the workspaces are others; back on the first, the desktop is asked to stand as it did there.
+    table.interface.told(facts(20, window(1, "A letter", "[0,36,400,300]", true)));
+    expect(asks(R"({"op":"plugin.history.branch","name":"trial"})").exit_code == 0 && asks(R"({"op":"plugin.history.switch","to":"trial"})").exit_code == 0);
+    expect(asks(R"({"op":"plugin.edit","path":"bar/ui/bar.view.xdef.ts","find":"at {}","put":"now {}"})").exit_code == 0 && table.over.text("bar.time") == "now 10:00") << table.over.text("bar.time");
+    auto moved = facts(21, window(1, "A letter", "[0,36,400,300]", true));
+    auto windows = *moved.all.get("windows")->list();
+    windows[0].set("workspace", 2);
+    moved.all.set("windows", Value(std::move(windows)));
+    table.interface.told(std::move(moved));
+    const auto main = asks(R"({"op":"plugin.history.switch","to":"main"})");
+    expect(main.exit_code == 0 && table.over.text("bar.time") == "at 10:00" && table.desk.times(R"({"op":"desktop.move","window":1,"workspace":1})") == 1) << table.over.text("bar.time") << " " << all(main) << table.desk.asked.back();
+    expect(asks(R"({"op":"plugin.history.revert","to":"shipped"})").exit_code == 0 && table.over.text("bar.time") == "10:00") << "and all is as it was shipped";
 }};
 
 UTest Shell__WindowsGoTheirWay{"Shell.WindowsGoTheirWay", tag{"shell"}, [] {
@@ -170,11 +270,10 @@ UTest Shell__WhatAnAgentAsksThePersonToLookAt{"Shell.WhatAnAgentAsksThePersonToL
     expect(table.desk.times(R"("op":"desktop.focus")") == 1 && table.desk.times(R"("op":"desktop.looked","number":4)") == 1);
     asks(3, "[]");
     expect(!table.shows("Two dates do not agree") && table.over.pixels().at(460, 57).a == 0);
-    // What is not taken back is asked about here, and the desktop is told that they said yes.
-    const auto* const closes = omui::palette::command_set("desktop").find("desktop.close");
+    // The person closes the window in front by their own hand: the desktop is told that they said so.
+    const auto* const closes = omui::palette::command_set("desktop").find("close");
     expect(fatal(closes != nullptr));
-    expect(!omui::palette::command_set("desktop").run(*closes, Value{}.set("window", 1), {}, {}).ok) << "it asks first";
-    expect(omui::palette::command_set("desktop").run(*closes, Value{}.set("window", 1), "yes", {}).ok);
+    expect(omui::palette::command_set("desktop").run(*closes, Value{}, {}, {}).ok);
     expect(table.desk.asked.back().contains(R"("op":"desktop.close")") && table.desk.asked.back().contains(R"("answer":"yes")")) << table.desk.asked.back();
     // Something said to whoever works here is a remark at the window in front.
     auto&       set = omui::palette::command_set("desktop");
@@ -207,8 +306,8 @@ UTest Shell__OneThatIsWrongIsOneAlone{"Shell.OneThatIsWrongIsOneAlone", tag{"she
     std::filesystem::remove_all(folder);
     std::filesystem::copy(plugins(), folder, std::filesystem::copy_options::recursive);
     std::filesystem::create_directories(folder / "wrong" / "ui");
-    std::ofstream{folder / "wrong" / "wrong.plugin.xdef.ts"} << R"(import { definePlugin } from "workbench/define";
-export default definePlugin({ name: "wrong", summary: "Its view does not read", version: "0.1.0", role: "view", tier: "script", base: "desk@1", contributes: { views: [{ id: "wrong", view: "ui/wrong.view.xdef.ts" }] }, effects: ["read"] });)";
+    std::ofstream{folder / "wrong" / "wrong.app.xdef.ts"} << R"(import { defineApp } from "omui/define";
+export default defineApp({ name: "wrong", summary: "Its view does not read", version: "0.1.0", places: { desk: { views: [{ id: "wrong", view: "ui/wrong.view.xdef.ts" }] } }, effects: ["read"] });)";
     std::ofstream{folder / "wrong" / "ui" / "wrong.view.xdef.ts"} << "export default 1 +;";
     Table table{{folder}};
     expect(!table.interface.troubles().empty() && std::ranges::all_of(table.interface.troubles(), [](const auto& what) { return what.contains("wrong"); })) << (table.interface.troubles().empty() ? "" : table.interface.troubles().back());
@@ -221,6 +320,6 @@ static const bool held = [] {
     know_components();
     const workbench::cts::Given given{.signals = {"state", "time", "open", "room", "then"}, .models = {"windows", "workspaces", "programs", "agents", "log", "past", "notices"}, .places = {}};
     for (const auto name : {"bar", "find", "ground", "watch", "replay", "notices"})
-        workbench::cts::declare({.directory = plugins() / name, .provided = {}, .room = {.options = [] { return workbench::HostOptions{.product = "odesk", .gives = {std::string(workbench::workbench_interface), "desk@1"}}; }, .beside = {}, .files = {}, .given = given}});
+        workbench::cts::declare({.directory = plugins() / name, .provided = {}, .room = {.options = [] { return workbench::HostOptions{.product = "odesk", .gives = {"desk@1"}}; }, .beside = {}, .given = given}});
     return true;
 }();

@@ -32,10 +32,12 @@ struct Program {
     std::string                             text;
     int                                     clicks { 0 };
     bool                                    asked { false };
-    std::shared_ptr<openhal::link::End>     reader;     // one who reads what it means
+    std::vector<std::shared_ptr<openhal::link::End>> readers;    // those who read what it means
     std::string                             reads;      // who, and the most they may do
     std::mutex                              mutex;
-    std::jthread                            answers;
+    // What answers one who reads it: none said, every request is answered with what was asked.
+    std::function<std::unique_ptr<meng::agent::Session>(const opensal::surface::Reader&)> serves;
+    std::vector<std::jthread>               answers;
     std::jthread                            runs;
 
     Program(odesk::Desktop& desktop, std::string title, std::uint32_t colour, std::string actor = {}) {
@@ -72,19 +74,26 @@ struct Program {
     void answers_to(const opensal::surface::Reader& r, std::uintptr_t connection) {
         const std::lock_guard held(mutex);
         reads = std::format("{} {}", r.who, std::to_underlying(r.most));
-        reader = std::make_shared<openhal::link::End>(connection);
-        answers = std::jthread([end = reader] {
+        readers.push_back(std::make_shared<openhal::link::End>(connection));
+        answers.emplace_back([end = readers.back(), session = std::shared_ptr<meng::agent::Session>(serves ? serves(r) : nullptr)] {
             while (const auto received = end->receive()) {
-                const auto asked = Json::parse(std::string(reinterpret_cast<const char*>(received->bytes.data()), received->bytes.size()));
-                if (asked["op"] == "silence") continue;
-                const std::string said = Json{{"re", asked["id"]}, {"kind", "data"}, {"data", {{"heard", asked["op"]}}}}.dump() + "\n" + Json{{"re", asked["id"]}, {"kind", "result"}, {"exitCode", 0}}.dump() + "\n";
+                const std::string_view line{reinterpret_cast<const char*>(received->bytes.data()), received->bytes.size()};
+                const auto             asked = meng::agent::parse_request(line);
+                if (!asked || asked->op == "silence") continue;
+                std::string said;
+                const auto  says = [&](std::string_view record) { said += std::string(record) + "\n"; };
+                if (session) session->request(line, says);
+                else {
+                    meng::agent::Answer answer(says, asked->re);
+                    answer.data(Json{{"heard", asked->op}}.dump()), answer.result();
+                }
                 for (std::size_t at = 0; at < said.size(); at += 7) end->send(std::as_bytes(std::span(said).subspan(at, std::min<std::size_t>(7, said.size() - at))));
             }
         });
     }
     ~Program() {
         runs = {};
-        if (reader) reader->shut();
+        for (const auto& each : readers) each->shut();
     }
     auto told(auto Program::* what) {
         const std::lock_guard held(mutex);
@@ -210,6 +219,25 @@ UTest Agent__WhoWaitsIsToldOfWhatIsOther{"Agent.WhoWaitsIsToldOfWhatIsOther", ta
     expect(told["version"].get<std::uint64_t>() > known && told["workspaces"][0]["name"] == "letters") << told.dump();
 }};
 
+UTest Agent__TheDesktopIsATreeOfWhatIsOnIt{"Agent.TheDesktopIsATreeOfWhatIsOnIt", tag{"agent"}, [] {
+    Table      table;
+    Program    notes{*table.desktop, "Notes", 0xffff0000};
+    const auto window = std::format("window/{}", table.desktop->facts().windows.front().id);
+    const auto tree = table.ask({{"op", "tree"}, {"depth", 2}});
+    const auto stands = [&](std::string_view address, std::string_view parent) {
+        return std::ranges::any_of(tree["nodes"], [&](const Json& node) { return node["address"] == address && node["parent"] == parent; });
+    };
+    expect(stands("workspace/1", "") && stands(window, "workspace/1") && stands("program/1", "")) << tree.dump();
+    // A property says the request that writes it, and what is written is what is there then.
+    const auto props = table.ask({{"op", "props"}, {"at", window}});
+    const auto workspace = std::ranges::find(props["properties"], "workspace", [](const Json& one) { return one["name"]; });
+    expect(fatal(workspace != props["properties"].end())) << props.dump();
+    auto write = (*workspace)["write"];
+    write["workspace"] = 3;
+    expect(table.ask(write)["exit"] == 0 && table.desktop->facts().windows.front().workspace == 3) << write.dump();
+    expect(table.ask({{"op", "props"}, {"at", "window/99"}})["exit"] != 0);
+}};
+
 UTest Agent__AProgramIsAskedInItsOwnWords{"Agent.AProgramIsAskedInItsOwnWords", tag{"agent"}, [] {
     Table table;
     Program notes(*table.desktop, "Notes", 0xff204060);
@@ -227,6 +255,64 @@ UTest Agent__AProgramIsAskedInItsOwnWords{"Agent.AProgramIsAskedInItsOwnWords", 
     expect(table.ask({{"op", "desktop.request"}, {"window", 1}, {"says", "describe"}})["exit"] == 1);
 }};
 
+namespace {
+
+// Notes with two operations: one that reads, and one that cannot be taken back.
+class Notes final : public meng::agent::Carded<meng::agent::Subject> {
+public:
+    static constexpr std::array<meng::agent::control::CatalogEntry, 2> operations{{
+        {.operation = {.name = "note.list", .effect = openas::Effect::read}, .summary = "The notes there are"},
+        {.operation = {.name = "note.burn", .effect = openas::Effect::irreversible}, .summary = "Burn a note: it is gone"},
+    }};
+    Notes() : Carded{{.name = "note", .interface_name = "notes@1", .capabilities = {.observation = true, .control = true}, .operations = operations}} {}
+    void operate(std::string_view operation, const meng::agent::Request& request, meng::agent::Answer& answer) override {
+        if (operation == "note.burn") burnt.push_back(openas::short_form(request.actor) + " " + std::string(request["note"].text().value_or("")));
+        answer.data(Json{{"notes", 2 - static_cast<int>(burnt.size())}}.dump()), answer.result();
+    }
+    std::vector<std::string> burnt;
+};
+
+}  // namespace
+
+UTest Agent__WhatAProgramWouldNotDoUnaskedThePersonIsAsked{"Agent.WhatAProgramWouldNotDoUnaskedThePersonIsAsked", tag{"agent"}, [] {
+    using odesk::agent::Position;
+    Notes   subject_of_notes;
+    Table   table;
+    Program notes(*table.desktop, "Notes", 0xff204060);
+    notes.serves = [&](const opensal::surface::Reader& r) -> std::unique_ptr<meng::agent::Session> {
+        auto access = std::make_shared<meng::agent::control::Access>(meng::agent::control::policy_of(meng::agent::control::Level::edit, {}));
+        access->set_cap(openas::Cap{static_cast<openas::Effect>(std::to_underlying(r.most))});
+        return std::make_unique<meng::agent::SubjectSession>(std::vector<meng::agent::Subject*>{&subject_of_notes}, meng::agent::SessionOptions{.access = std::move(access), .actor = *openas::parse(r.who)});
+    };
+    notes.to->say(opensal::surface::Speaks{.protocol = "notes@1", .surface = notes.window->number()});
+    odesk::agent::Oversight      oversight{*table.desktop};
+    odesk::agent::DesktopSubject subject{*table.desktop, &oversight};
+    const auto&                  books = oversight.books();
+    const openas::Actor          ada{openas::Kind::agent, "ada", {}};
+    table.session = std::make_unique<meng::agent::SubjectSession>(std::vector<meng::agent::Subject*>{&subject}, meng::agent::SessionOptions{.access = oversight.admits(ada, Position::none), .actor = ada, .facts = books.facts, .changes = books.changes, .approvals = books.approvals});
+    expect(fatal(sooner([&] { return table.ask({{"op", "desktop.state"}})["programs"][0].value("speaks", "") == "notes@1"; })));
+    const auto asks = [&](Json says, int approval = 0) {
+        Json line{{"op", "desktop.request"}, {"window", 1}, {"says", std::move(says)}};
+        if (approval) line["approval"] = approval;
+        return table.ask(line);
+    };
+    expect(asks({{"op", "note.list"}})["exit"] == 0);
+    expect(asks({{"op", "note.burn"}, {"note", "first"}, {"answer", "yes"}})["exit"] != 0) << "that its person agreed is not an agent's to say";
+    const auto waits = asks({{"op", "note.burn"}, {"note", "first"}});
+    expect(waits["pending"] == 1 && waits["error"]["code"] == "needs-answer" && subject_of_notes.burnt.empty()) << waits.dump();
+    const auto question = odesk::agent::question_of(*books.approvals->find(1), table.desktop->facts(), "en");
+    expect(question.what.contains("“Notes”") && question.what.contains("Burn a note")) << question.what;
+    expect(asks({{"op", "note.burn"}, {"note", "first"}}, 1)["exit"] != 0) << "nobody has said yes";
+    expect(books.approvals->answer(1, true, "once", "person").has_value());
+    expect(asks({{"op", "note.burn"}, {"note", "second"}}, 1)["exit"] != 0 && subject_of_notes.burnt.empty()) << "a yes is for what was read";
+    const auto burnt = asks({{"op", "note.burn"}, {"note", "first"}}, 1);
+    expect(burnt["exit"] == 0 && subject_of_notes.burnt == std::vector<std::string>{"agent:ada first"}) << burnt.dump();
+    expect(asks({{"op", "note.burn"}, {"note", "first"}}, 1)["exit"] != 0) << "once";
+    // Of an operation there is not, and one that fails, the person is not asked.
+    expect(!asks({{"op", "note.none"}}).contains("pending") && books.approvals->list({}, true).empty());
+    expect(table.ask({{"op", "desktop.request"}, {"says", {{"op", "describe"}}}})["exit"] != 0) << "nothing draws an interface here";
+}};
+
 UTest Agent__AnInterfaceSaysWhereWindowsAre{"Agent.AnInterfaceSaysWhereWindowsAre", tag{"agent"}, [] {
     Table table;
     expect(table.ask({{"op", "interface.present"}, {"version", 1}, {"windows", Json::array()}})["exit"] != 0) << "of no agent's subjects";
@@ -241,22 +327,22 @@ UTest Agent__AnInterfaceSaysWhereWindowsAre{"Agent.AnInterfaceSaysWhereWindowsAr
 }};
 
 UTest Agent__ThePersonIsAskedAndStopsThem{"Agent.ThePersonIsAskedAndStopsThem", tag{"agent"}, [] {
-    using odesk::agent::Role;
+    using odesk::agent::Position;
     using odesk::Said;
     Table      table;
     Program    letter{*table.desktop, "Letter", 0xffff0000};
     const auto window = table.desktop->facts().windows.front().id;
     odesk::agent::Oversight oversight{*table.desktop};
     odesk::agent::DesktopSubject subject{*table.desktop, &oversight};
-    const auto session_of = [&](openas::Actor actor, Role role) {
+    const auto session_of = [&](openas::Actor actor, Position position) {
         const auto& books = oversight.books();
-        return std::make_unique<meng::agent::SubjectSession>(std::vector<meng::agent::Subject*>{&subject}, meng::agent::SessionOptions{.access = oversight.admits(actor, role), .actor = actor, .facts = books.facts, .changes = books.changes, .approvals = books.approvals});
+        return std::make_unique<meng::agent::SubjectSession>(std::vector<meng::agent::Subject*>{&subject}, meng::agent::SessionOptions{.access = oversight.admits(actor, position), .actor = actor, .facts = books.facts, .changes = books.changes, .approvals = books.approvals});
     };
-    const auto as = [&](std::string name, Role role) { table.session = session_of({openas::Kind::agent, std::move(name), {}}, role); };
+    const auto as = [&](std::string name, Position position) { table.session = session_of({openas::Kind::agent, std::move(name), {}}, position); };
     // The card's place upon the screen is the core's to know: what a person's hand does there is held by the core's own check.
     const auto question = [&] { return oversight.look(), table.desktop->facts().waiting; };
 
-    as("ada", Role::ordinary);
+    as("ada", Position::none);
     expect(table.ask({{"op", "desktop.close"}, {"window", window}})["pending"] == 1);
     expect(question() == 1);
     expect(table.ask({{"op", "desktop.pointed"}, {"why", "to see"}})["exit"] != 0) << "an ordinary agent does not see what a person points at";
@@ -278,14 +364,16 @@ UTest Agent__ThePersonIsAskedAndStopsThem{"Agent.ThePersonIsAskedAndStopsThem", 
     expect(table.ask({{"op", "desktop.past"}, {"version", moments.back()["version"]}})["workspaces"].dump().contains("letters"));
     expect(table.ask({{"op", "desktop.past"}, {"version", 999999}})["exit"] != 0);
 
-    // An owner proposes, and stops them all without being asked about it.
-    as("cy", Role::owner);
+    // An agent the desktop is of does all there is; it stops them all, and who waited waits no longer.
+    as("ada", Position::none);
+    expect(table.ask({{"op", "desktop.close"}, {"window", window}})["pending"] == 2);
+    as("cy", Position::owner);
     expect(table.ask({{"op", "desktop.state"}})["exit"] == 0);
-    expect(table.ask({{"op", "desktop.stand"}, {"window", window}, {"as", "maximized"}})["pending"] == 2) << "what an owner changes it proposes";
+    expect(table.ask({{"op", "desktop.stand"}, {"window", window}, {"as", "maximized"}})["exit"] == 0);
     expect(table.ask({{"op", "desktop.stop"}})["exit"] == 0);
     expect(question() == 0 && table.desktop->facts().stopped) << "who waited waits no longer";
 
-    as("eve", Role::admin);
+    as("eve", Position::admin);
     expect(table.ask({{"op", "desktop.focus"}, {"window", window}})["exit"] != 0) << "who comes while they are stopped is, too";
     expect(table.ask({{"op", "desktop.state"}})["stopped"] == true);
     table.session = session_of({openas::Kind::person, {}, {}}, {});
@@ -293,7 +381,7 @@ UTest Agent__ThePersonIsAskedAndStopsThem{"Agent.ThePersonIsAskedAndStopsThem", 
     expect(table.ask({{"op", "desktop.go_on"}})["exit"] == 0 && !table.desktop->facts().stopped);
 
     // An administrator sees what is pointed at; that it did is on record.
-    as("eve", Role::admin);
+    as("eve", Position::admin);
     const auto seen = table.ask({{"op", "desktop.pointed"}, {"why", "to move it"}});
     expect(seen["exit"] == 0 && seen["typed_to"] == window) << seen.dump();
     expect(std::ranges::any_of(oversight.books().facts->read({}), [](const auto& fact) { return fact.operation == "desktop.pointed" && fact.text == "to move it" && fact.actor.name == "eve"; }));
@@ -306,8 +394,137 @@ UTest Agent__ThePersonIsAskedAndStopsThem{"Agent.ThePersonIsAskedAndStopsThem", 
     expect(question() == 0 && !records.empty() && records.front()["data"]["unanswered"] == true);
 }};
 
+UTest Agent__WhatOneMayIsSaidByWhoeverLooksAfterTheDesktop{"Agent.WhatOneMayIsSaidByWhoeverLooksAfterTheDesktop", tag{"agent"}, [] {
+    using odesk::agent::Position;
+    Table                        table;
+    Program                      letter{*table.desktop, "Letter", 0xffff0000};
+    const auto                   window = table.desktop->facts().windows.front().id;
+    odesk::agent::Oversight      oversight{*table.desktop};
+    odesk::agent::DesktopSubject subject{*table.desktop, &oversight};
+    const auto                   session_of = [&](openas::Actor actor, Position position) {
+        const auto& books = oversight.books();
+        return std::make_unique<meng::agent::SubjectSession>(std::vector<meng::agent::Subject*>{&subject}, meng::agent::SessionOptions{.access = oversight.admits(actor, position), .actor = actor, .facts = books.facts, .changes = books.changes, .approvals = books.approvals});
+    };
+    std::map<std::string, std::unique_ptr<meng::agent::SubjectSession>> all;
+    all["eve"] = session_of({openas::Kind::agent, "eve", {}}, Position::admin), all["dev"] = session_of({openas::Kind::agent, "dev", {}}, Position::none), all["person"] = session_of({openas::Kind::person, {}, {}}, Position::owner);
+    const auto as = [&](const std::string& name, const Json& request) {
+        std::swap(table.session, all[name]);
+        auto answer = table.ask(request);
+        return std::swap(table.session, all[name]), answer;
+    };
+    const Json close{{"op", "desktop.close"}, {"window", window}};
+    expect(as("dev", close)["pending"] == 1) << "what cannot be taken back is asked about";
+    // The admin lets it, at that window and for a time: it is not asked about any more, there.
+    const auto given = as("eve", {{"op", "desktop.grant"}, {"grant", std::format("agent:dev=irreversible@desktop.close#desktop/window/{}", window)}, {"for", 3600}});
+    expect(given["exit"] == 0 && given["undo"]["op"] == "desktop.take_back") << given.dump();
+    const auto let = as("dev", close);
+    expect(let["exit"] == 0 && sooner([&] { return letter.told(&Program::asked); })) << let.dump();
+    expect(as("dev", {{"op", "desktop.dismiss"}, {"program", 1}}).contains("pending")) << "and nothing else";
+    const auto listed = as("dev", {{"op", "desktop.grants"}});
+    expect(listed["position"] == "" && listed["grants"].size() == 1 && listed["grants"][0]["by"] == "agent:eve") << listed.dump();
+    // Taken back, it is asked about again at once.
+    expect(as("eve", given["undo"])["exit"] == 0 && as("dev", close).contains("pending"));
+    // Given for a second it is over by itself, in the same session.
+    expect(as("eve", {{"op", "desktop.grant"}, {"grant", std::format("agent:dev=irreversible@desktop.close#desktop/window/{}", window)}, {"for", 1}})["exit"] == 0);
+    expect(sooner([&] { return as("dev", close).contains("pending"); }));
+    // Nobody says what they may themselves, nor one who looks after nothing; and the admin's own is its owner's to say.
+    expect(as("dev", {{"op", "desktop.grant"}, {"grant", "agent:ada=read@*"}})["exit"] != 0);
+    expect(as("eve", {{"op", "desktop.grant"}, {"grant", "agent:eve=external@*"}})["exit"] != 0);
+    expect(as("person", {{"op", "desktop.grant"}, {"grant", "agent:dev=external@desktop.input"}})["exit"] == 0);
+    expect(as("eve", {{"op", "desktop.take_back"}, {"number", 3}})["exit"] != 0) << "what the owner gave the owner takes back";
+    // How far one goes is another at once, and as it was.
+    const auto less = as("eve", {{"op", "desktop.level"}, {"agent", "dev"}, {"level", "observe"}});
+    expect(less["exit"] == 0 && as("dev", {{"op", "desktop.focus"}, {"window", window}})["error"]["code"] == "refused") << less.dump();
+    expect(as("eve", less["undo"])["exit"] == 0 && as("dev", {{"op", "desktop.focus"}, {"window", window}})["exit"] == 0);
+    expect(as("dev", {{"op", "desktop.level"}, {"agent", "dev"}, {"level", "open"}})["exit"] != 0);
+    // It answers what the others are asked about; nobody answers their own.
+    const auto waits = as("dev", {{"op", "desktop.dismiss"}, {"program", 1}});
+    expect(as("dev", {{"op", "approve"}, {"approval", waits["pending"]}, {"answer", "yes"}})["exit"] != 0);
+    expect(as("eve", {{"op", "approve"}, {"approval", waits["pending"]}, {"answer", "yes"}})["exit"] == 0);
+    // The answer is on record, and whose question it was.
+    (void)oversight.look();
+    const auto log = as("person", {{"op", "desktop.log"}})["log"];
+    const auto answered = std::ranges::find_if(log, [](const Json& one) { return one["operation"] == "approve"; });
+    expect(fatal(answered != log.end())) << log.dump();
+    expect((*answered)["of"] == "agent:dev" && (*answered)["answer"] == "yes" && (*answered)["words"].get<std::string>().starts_with("Allowed dev: Let the program")) << answered->dump();
+}};
+
+// What can be started here is one program, which shows itself as any other does; and an application that is installed.
+struct Known final : odesk::agent::Programs {
+    std::vector<std::string>                                started;     // who came in where, the last words
+    std::vector<std::jthread>                               run;
+    std::string                                             version, before;
+    int                                                     ends { -1 };  // it ends with this before it shows anything
+    std::shared_ptr<std::atomic<int>>                       code = std::make_shared<std::atomic<int>>(-1);    // … and with this afterwards
+    std::vector<odesk::agent::Startable> all() override {
+        std::vector<odesk::agent::Startable> out{{.name = "notes", .title = "Notes", .summary = "Found as you type"}};
+        if (!version.empty()) out.push_back({.name = "tally", .title = "Tally", .summary = "Counts", .installed = true, .version = version, .before = before, .publisher = "k"});
+        return out;
+    }
+    std::expected<Ended, std::string> start(std::string_view name, std::vector<std::string> arguments, const std::filesystem::path& place) override {
+        if (name != "notes") return std::unexpected(std::format("no program `{}` is here", name));
+        started.push_back(std::format("{} {}", place.filename().string(), arguments.empty() ? "" : arguments.back()));
+        if (ends >= 0) return [code = ends] { return std::optional(code); };
+        run.emplace_back([place](std::stop_token stop) {
+            auto end = openhal::link::meet(place.generic_string());
+            while (end && !stop.stop_requested()) std::this_thread::sleep_for(10ms);
+        });
+        return [code = code] { return *code < 0 ? std::nullopt : std::optional(code->load()); };
+    }
+    std::expected<odesk::agent::Startable, std::string> install(const std::filesystem::path& file, const std::optional<std::string>&) override {
+        before = std::exchange(version, file.stem().string());
+        return all().back();
+    }
+    std::expected<odesk::agent::Startable, std::string> previous(std::string_view) override {
+        if (before.empty()) return std::unexpected("no version before is kept");
+        std::swap(version, before);
+        return all().back();
+    }
+    std::expected<void, std::string> uninstall(std::string_view) override { return version.clear(), std::expected<void, std::string>{}; }
+};
+
+UTest Agent__AProgramIsStartedAndComesIn{"Agent.AProgramIsStartedAndComesIn", tag{"agent"}, [] {
+    using odesk::agent::Position;
+    Table table;
+    odesk::agent::Oversight oversight{*table.desktop};
+    const auto known = std::make_shared<Known>();
+    oversight.starts(known, temp_dir());
+    odesk::agent::DesktopSubject subject{*table.desktop, &oversight};
+    const auto& books = oversight.books();
+    const openas::Actor ada{openas::Kind::agent, "ada", {}};
+    table.session = std::make_unique<meng::agent::SubjectSession>(std::vector<meng::agent::Subject*>{&subject}, meng::agent::SessionOptions{.access = oversight.admits(ada), .actor = ada, .facts = books.facts, .changes = books.changes, .approvals = books.approvals});
+    expect(table.ask({{"op", "desktop.programs"}, {"words", "type"}})["programs"][0]["name"] == "notes");
+    // It comes in as who it is, on behalf of who asked; the answer has its number, and the way back.
+    const auto started = table.ask({{"op", "desktop.start"}, {"name", "notes"}, {"arguments", {"letter.txt"}}});
+    expect(fatal(started["exit"] == 0)) << started.dump();
+    const auto facts = table.desktop->facts();
+    const auto found = std::ranges::find(facts.programs, started["program"].get<std::uint64_t>(), &odesk::Facts::Program::run);
+    expect(fatal(found != facts.programs.end()));
+    expect(found->name == "notes" && found->actor == "agent:ada" && known->started.back().ends_with(" letter.txt")) << found->actor;
+    expect(facts.places.empty()) << "nobody else comes in at its place";
+    expect(started["undo"]["op"] == "desktop.dismiss" && started["undo"]["program"] == started["program"]);
+    // It ends by itself and not as one that is done: the person is told; one that was let go is not spoken of.
+    expect(table.ask({{"op", "desktop.start"}, {"name", "notes"}})["exit"] == 0);
+    expect(table.ask({{"op", "desktop.state"}})["look_at"].empty());
+    *known->code = 139;
+    known->run.front().request_stop();
+    expect(sooner([&] { return subject.poll(), !table.desktop->facts().look_at.empty(); }));
+    expect(table.desktop->facts().look_at.front().why == "“Notes” ended unexpectedly" && table.desktop->facts().look_at.front().who.empty()) << table.desktop->facts().look_at.front().why;
+    // One that ends before it shows anything, one there is none of: said.
+    known->ends = 3;
+    const auto failed = table.ask({{"op", "desktop.start"}, {"name", "notes"}});
+    expect(failed["exit"] != 0 && failed["error"]["text"].get<std::string>().contains("ended with 3")) << failed.dump();
+    expect(table.ask({{"op", "desktop.start"}, {"name", "nobody"}})["exit"] != 0 && table.desktop->facts().places.empty());
+    // What is installed is the person's to say, first.
+    expect(table.ask({{"op", "desktop.install"}, {"file", "0.1.0.bundle"}})["pending"] == 1 && known->version.empty());
+    expect(books.approvals->answer(1, true, "once", "person").has_value());
+    const auto installed = table.ask({{"op", "desktop.install"}, {"file", "0.1.0.bundle"}, {"approval", 1}});
+    expect(installed["exit"] == 0 && installed["installed"]["version"] == "0.1.0" && installed["undo"]["op"] == "desktop.uninstall") << installed.dump();
+    expect(odesk::agent::words_of("desktop.install", R"({"op":"desktop.install","file":"notes.bundle"})", facts, "en") == "Install the application notes.bundle");
+}};
+
 UTest Agent__ThePersonIsShownNotTakenThere{"Agent.ThePersonIsShownNotTakenThere", tag{"agent"}, [] {
-    using odesk::agent::Role;
+    using odesk::agent::Position;
     Table      table;
     auto       letter = std::make_unique<Program>(*table.desktop, "Letter", 0xffff0000);
     Program    notes{*table.desktop, "Notes", 0xff00ff00};
@@ -316,11 +533,11 @@ UTest Agent__ThePersonIsShownNotTakenThere{"Agent.ThePersonIsShownNotTakenThere"
     const auto front = std::ranges::find(facts.windows, true, &odesk::Facts::Window::focused)->id;
     odesk::agent::Oversight oversight{*table.desktop};
     odesk::agent::DesktopSubject subject{*table.desktop, &oversight};
-    const auto as = [&](openas::Actor actor, Role role) {
+    const auto as = [&](openas::Actor actor, Position position) {
         const auto& books = oversight.books();
-        table.session = std::make_unique<meng::agent::SubjectSession>(std::vector<meng::agent::Subject*>{&subject}, meng::agent::SessionOptions{.access = oversight.admits(actor, role), .actor = actor, .facts = books.facts, .changes = books.changes, .annotations = books.annotations, .approvals = books.approvals});
+        table.session = std::make_unique<meng::agent::SubjectSession>(std::vector<meng::agent::Subject*>{&subject}, meng::agent::SessionOptions{.access = oversight.admits(actor, position), .actor = actor, .facts = books.facts, .changes = books.changes, .annotations = books.annotations, .approvals = books.approvals});
     };
-    as({openas::Kind::agent, "ada", {}}, Role::ordinary);
+    as({openas::Kind::agent, "ada", {}}, Position::none);
     const auto shown = table.ask({{"op", "desktop.look_at"}, {"window", window}, {"at", {10, 20, 100, 40}}, {"why", "Two dates do not agree"}, {"stays", true}});
     expect(shown["exit"] == 0 && shown["undo"]["op"] == "desktop.looked") << shown.dump();
     const auto now = table.ask({{"op", "desktop.state"}});
@@ -342,7 +559,7 @@ UTest Agent__ThePersonIsShownNotTakenThere{"Agent.ThePersonIsShownNotTakenThere"
     expect(table.ask({{"op", "annotate"}, {"subject", "desktop"}, {"at", std::format("window/{}", window)}, {"text", "The second is right"}})["exit"] == 0);
     oversight.look();
     expect(table.desktop->facts().remarks != before);
-    as({openas::Kind::agent, "ada", {}}, Role::ordinary);
+    as({openas::Kind::agent, "ada", {}}, Position::none);
     expect(table.ask({{"op", "annotations"}, {"subject", "desktop"}})["annotations"].dump().contains("The second is right"));
 
     // One about a window goes with the window.
@@ -360,6 +577,10 @@ UTest Agent__AQuestionIsSaidSoThatOneCanDecide{"Agent.AQuestionIsSaidSoThatOneCa
     expect(close.what == "Close the window “A letter”" && close.why == "Once done it cannot be taken back.\nada says why: it is finished") << close.what << close.why;
     expect(asked("desktop.dismiss", openas::Effect::irreversible, R"({"op":"desktop.dismiss","program":1})", "zh_CN.UTF-8").what == "让程序 「notes」 离开，连同它的窗口");
     expect(asked("other.thing", openas::Effect::external, R"({"op":"other.thing","of":"it"})", "fr").what.contains("\"of\":\"it\"")) << "what it has no words for is said as it was asked";
+    // What is asked of the interface is said by its parts, not by files.
+    const auto bar = asked("desktop.request", openas::Effect::reversible, R"({"op":"desktop.request","says":{"op":"plugin.edit","files":{"bar/ui/bar.view.xdef.ts":"…","bar/bar.app.xdef.ts":"…","find/ui/find.view.xdef.ts":"…"},"why":"the time at the left"}})", "en");
+    expect(bar.what == "Change the desktop's interface: bar, find" && bar.why.contains("the time at the left")) << bar.what << bar.why;
+    expect(asked("desktop.request", openas::Effect::reversible, R"({"op":"desktop.request","says":{"op":"plugin.history.revert","to":"shipped"}})", "zh").what == "把桌面换回 shipped 时的样子");
     // Every operation that a person may be asked about has words in every language there are.
     for (const auto& entry : odesk::desktop_catalog::catalog)
         for (const auto locale : {"en", "zh"})
@@ -400,12 +621,12 @@ struct Held {
         return sooner([&] { return table.desktop->pointed().window == of->id; });
     }
     opendesk::conformance::Records asks(Who who, const std::string& request, std::chrono::milliseconds most, const std::function<void()>& meanwhile = {}) {
-        using odesk::agent::Role;
+        using odesk::agent::Position;
         auto& session = sessions[static_cast<std::size_t>(who)];
         if (!session) {
             const auto  actor = who == Who::person ? openas::Actor{openas::Kind::person, {}, {}} : openas::Actor{openas::Kind::agent, who == Who::agent ? "ada" : who == Who::administrator ? "eve" : "cy", {}};
             const auto& books = oversight.books();
-            session = std::make_unique<meng::agent::SubjectSession>(std::vector<meng::agent::Subject*>{&subject}, meng::agent::SessionOptions{.access = oversight.admits(actor, who == Who::administrator ? Role::admin : who == Who::observer ? Role::observer : Role::ordinary),
+            session = std::make_unique<meng::agent::SubjectSession>(std::vector<meng::agent::Subject*>{&subject}, meng::agent::SessionOptions{.access = oversight.admits(actor, who == Who::administrator ? Position::admin : Position::none, who == Who::observer ? std::optional{meng::agent::control::Level::observe} : std::nullopt),
                                                                     .actor = actor, .facts = books.facts, .changes = books.changes, .annotations = books.annotations, .approvals = books.approvals});
         }
         const auto records = std::make_shared<std::vector<std::string>>();

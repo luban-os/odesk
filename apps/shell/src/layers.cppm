@@ -26,6 +26,10 @@ export namespace odesk::shell {
 
 struct Options {
     std::vector<std::filesystem::path> plugins;       // directories of them, each found and enabled
+    // This person's own set, changed while the desktop runs (workbench's PluginDesign, the subject `plugin` of the upper
+    // layer): it begins as the first of `plugins` is, and follows it where nothing was changed here. Empty: the ones of
+    // `plugins` as they are, and none is changed.
+    std::filesystem::path              own;
     double                             bar { 36 };    // how high the bar is, logical pixels
     // What time it is, seconds since 1970, and how far this place's is from it; as the system has them.
     std::function<std::int64_t()> clock;
@@ -49,6 +53,8 @@ public:
     // What did not work, a line each, as it is found: a plugin's view that does not read, a request that was refused.
     [[nodiscard]] const std::vector<std::string>& troubles() const;
     [[nodiscard]] workbench::PluginHost& plugins();
+    // The set as it is designed (none without `Options::own`).
+    [[nodiscard]] workbench::PluginDesign* design();
 
 private:
     struct State;

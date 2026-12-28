@@ -20,9 +20,9 @@ export const windows = [
 ];
 export const workspaces = ["Letters", "Report", "Build", "", "Journey"].map((name, index) => ({ workspace: index + 1, name, rule: "tile", windows: windows.filter((w) => w.workspace === index + 1).length, at: [0, 0, 1280, 800], current: index === 1 }));
 export const agents = [
-  { name: "ada", actor: "agent:ada", role: "ordinary", number: 0, windows: 2, last: "Bring the window “Sources” to the front", done: true, when: "10:06" },
-  { name: "cy", actor: "agent:cy", role: "admin", number: 1, windows: 2, last: "Move the window “Tests” to workspace 3", done: true, when: "09:58" },
-  { name: "eve", actor: "agent:eve", role: "observer", number: 2, windows: 1, last: "Close the window “Photographs of the coast”", done: false, when: "09:41" },
+  { name: "ada", actor: "agent:ada", position: "", number: 0, windows: 2, last: "Bring the window “Sources” to the front", done: true, when: "10:06" },
+  { name: "cy", actor: "agent:cy", position: "admin", number: 1, windows: 2, last: "Move the window “Tests” to workspace 3", done: true, when: "09:58" },
+  { name: "eve", actor: "agent:eve", position: "", number: 2, windows: 1, last: "Close the window “Photographs of the coast”", done: false, when: "09:41" },
 ];
 const done = (number: number, name: string, words: string, when: string, about = 0, outcome = "done") => ({ number, name, actor: name === "the person" ? "person" : `agent:${name}`, words, when, window: about, outcome, done: outcome === "done", text: outcome === "done" ? "" : "reversible is beyond the cap read", at: 0 });
 export const log = [

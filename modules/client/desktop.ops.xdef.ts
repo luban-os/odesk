@@ -3,7 +3,7 @@
 // (desktop.ops.json, desktop.ops.md).
 import { defineOps } from "mlibs/define";
 
-const window = { name: "window", type: "integer", doc: "its number, as `desktop.windows` gives it" } as const;
+const window = { name: "window", type: "integer", doc: "its number, as `desktop.state` gives it" } as const;
 
 export default defineOps({
   product: "desktop",
@@ -26,6 +26,15 @@ export default defineOps({
       steps: [
         { op: "desktop.find", words: "notes" },
         { op: "desktop.request", window: { $last: "/windows/0/window" }, says: { op: "describe" } },
+      ],
+    },
+    {
+      name: "change-the-desktop",
+      summary: "Change how the desktop itself looks, as the person wants it, while it runs",
+      doc: "Everything of the interface is a plugin's file. Ask the interface (desktop.request without `window`) for plugin.sources, then `props` of a view's file for its text and the request that writes it; plugin.edit with `find` and `put` changes a stretch, several stretches or files are one edit (`files`), and what would not be shown is refused with nothing changed. A new plugin comes whole in one edit: `files` with its manifest `<name>/<name>.app.xdef.ts` and each view it names; the manifests here show the places (`places.desk`). Look at it with desktop.picture; `undo` of the answer takes it back. The bar, what finds and the notices are the person's way about: they are asked first.",
+      steps: [
+        { op: "desktop.request", says: { op: "plugin.sources" } },
+        { op: "desktop.request", says: { op: "props", subject: "plugin", at: "ground/ui/ground.view.xdef.ts" } },
       ],
     },
     {
@@ -79,7 +88,7 @@ export default defineOps({
     {
       name: "desktop.log",
       effect: "read",
-      summary: "What was done here lately, by whom, in words a person reads, the latest last: each with its number, when, how it ended and the window it was about. `log` gives the same requests as they came",
+      summary: "What was done here lately, by whom, in words a person reads, the latest last: each with its number, when, how it ended and the window it was about; an answer (`approve`) with `of`, whose question it was, and `answer`. `log` gives the same requests as they came",
       params: [
         { name: "since", type: "integer", doc: "those after this number", optional: true },
         { name: "most", type: "integer", doc: "at most so many, up to 200 (50 when not said)", optional: true },
@@ -121,8 +130,12 @@ export default defineOps({
     {
       name: "desktop.request",
       effect: "read",
-      summary: "A window's program asked in its own words: one request of the protocol it speaks (`speaks` of the program in desktop.state), and its answers as they are. Begin with `describe`. The program is told who asks and the most they may do, and decides by itself; what it refuses it says",
-      params: [window, { name: "says", type: "json", doc: "the request, without `id` and `actor`: {\"op\":\"describe\"}" }],
+      summary: "A window's program asked in its own words: one request of the protocol it speaks (`speaks` of the program in desktop.state), and its answers as they are. Begin with `describe`. Without `window` it is the desktop's own interface that is asked: its subject `plugin` is everything the person sees of the desktop, to be changed as it runs. The program is told who asks and the most they may do; what is beyond that, or needs the person's word, the desktop asks the person about (`pending`), and the same request goes through with that `approval`",
+      params: [
+        { ...window, optional: true, doc: "the window whose program is asked; none: what draws the desktop's interface" },
+        { name: "says", type: "json", doc: "the request, without `re`, `actor` and `answer`: {\"op\":\"describe\"}" },
+        { name: "approval", type: "integer", doc: "the person's yes to this same request, by its number", optional: true },
+      ],
       result: "json",
       cost: "bounded",
       examples: [{ op: "desktop.request", window: 1, says: { op: "describe" } }, { op: "desktop.request", window: 1, says: { op: "snapshot" } }],
@@ -161,12 +174,12 @@ export default defineOps({
     {
       name: "desktop.place",
       effect: "reversible",
-      summary: "A window's place and size, its title with it; refused for one its workspace arranges",
+      summary: "A window's place and size, its title with it. Where its workspace arranges its windows it takes the place there nearest to `at` — the left half, before or after another — and the size is the arrangement's",
       params: [window, { name: "at", type: "json", doc: "[x, y, width, height] of the screen, logical pixels" }],
       result: "json",
       cost: "instant",
       undo: "the answer's `undo`: desktop.place where it was",
-      examples: [{ op: "desktop.place", window: 2, at: [80, 60, 640, 420] }],
+      examples: [{ op: "desktop.place", window: 2, at: [80, 60, 640, 420] }, { op: "desktop.place", window: 2, at: [0, 36, 640, 764] }],
     },
     {
       name: "desktop.stand",
@@ -281,6 +294,51 @@ export default defineOps({
       examples: [{ op: "desktop.ask", text: "Which letter goes to the printer?", choices: ["The first", "The second"], why: "both have the same name" }],
     },
     {
+      name: "desktop.level",
+      effect: "reversible",
+      summary: "How far an agent goes unasked here: `observe` reads; `propose` and `edit` do what can be taken back; `open` does everything. The owner's and the admin's to say, never of oneself",
+      params: [
+        { name: "agent", type: "string", doc: "its name" },
+        { name: "level", type: "string", doc: "none: the level every agent of this desktop has", values: ["observe", "propose", "edit", "open"], optional: true },
+      ],
+      result: "json",
+      cost: "instant",
+      undo: "the answer's `undo`: desktop.level as it was",
+      examples: [{ op: "desktop.level", agent: "dev", level: "observe" }],
+    },
+    {
+      name: "desktop.grants",
+      effect: "read",
+      summary: "What agents may here beyond what each may unasked, who gave it and until when, and your own `position`: `owner`, `admin`, or none",
+      params: [],
+      result: "json",
+      cost: "instant",
+      examples: [{ op: "desktop.grants" }],
+    },
+    {
+      name: "desktop.grant",
+      effect: "reversible",
+      summary: "Lets an agent do something unasked, from now on or for a time. The owner's and the admin's to say, never for oneself",
+      params: [
+        { name: "grant", type: "string", doc: "as openas writes one, `<agent>=<effect>@<operations>#<places>`: `agent:dev=external@desktop.close#desktop/window/3`" },
+        { name: "for", type: "number", doc: "how long, in seconds (none: until it is taken back)", optional: true },
+      ],
+      result: "json",
+      cost: "instant",
+      undo: "the answer's `undo`: desktop.take_back",
+      examples: [{ op: "desktop.grant", grant: "agent:dev=irreversible@desktop.close", for: 3600 }],
+    },
+    {
+      name: "desktop.take_back",
+      effect: "reversible",
+      summary: "Takes a grant back; whoever had it is asked about again at once",
+      params: [{ name: "number", type: "integer", doc: "the grant's, as desktop.grants lists it" }],
+      result: "json",
+      cost: "instant",
+      undo: "the answer's `undo`: desktop.grant of the same",
+      examples: [{ op: "desktop.take_back", number: 1 }],
+    },
+    {
       name: "desktop.stop",
       effect: "reversible",
       summary: "Every agent at this desktop is stopped: what they ask that changes anything is refused, what waits for an answer is refused, and no yes stands any longer. Their programs run on. Anybody who sees something go wrong may ask it",
@@ -299,6 +357,64 @@ export default defineOps({
       cost: "instant",
       undo: "`desktop.stop`",
       examples: [{ op: "desktop.go_on" }],
+    },
+    {
+      name: "desktop.programs",
+      effect: "read",
+      summary: "What can be started here: each program's name, by which desktop.start starts it, its `title`, what it is, and of an application installed for this person its version and the one before it",
+      params: [{ name: "words", type: "string", doc: "those whose name, title or description has these words", optional: true }],
+      result: "json",
+      cost: "instant",
+      examples: [{ op: "desktop.programs" }, { op: "desktop.programs", words: "notes" }],
+      keywords: ["applications", "apps", "launch"],
+    },
+    {
+      name: "desktop.start",
+      effect: "reversible",
+      summary: "Starts a program upon the desktop, on behalf of who asks; answers once it has come in, with its number (`program`)",
+      params: [
+        { name: "name", type: "string", doc: "of one of desktop.programs" },
+        { name: "arguments", type: "json", doc: "words it is started with, a list of texts", optional: true },
+      ],
+      result: "json",
+      cost: "bounded",
+      undo: "desktop.dismiss of its number (the answer's `undo`)",
+      examples: [{ op: "desktop.start", name: "notes" }],
+      keywords: ["open", "run", "launch"],
+    },
+    {
+      name: "desktop.install",
+      effect: "reversible",
+      summary: "Installs an application's file (`omui app pack` writes one) for this person: its signature and every file checked, the version before kept. The person is asked first",
+      params: [
+        { name: "file", type: "path", doc: "the file" },
+        { name: "publisher", type: "string", doc: "signed by this key alone (64 hexadecimal digits); one installed from another publisher is replaced only by naming theirs", optional: true },
+      ],
+      result: "json",
+      cost: "bounded",
+      undo: "desktop.previous, or desktop.uninstall where none was before (the answer's `undo`)",
+      examples: [{ op: "desktop.install", file: "notes-0.1.0.bundle" }],
+    },
+    {
+      name: "desktop.previous",
+      effect: "reversible",
+      summary: "The version before of an installed application in its place again; one that runs goes on as it is until it is started anew. The person is asked first",
+      params: [{ name: "name", type: "string", doc: "the application's" }],
+      result: "json",
+      cost: "instant",
+      undo: "the same again (the answer's `undo`)",
+      examples: [{ op: "desktop.previous", name: "notes" }],
+      keywords: ["rollback", "downgrade", "back"],
+    },
+    {
+      name: "desktop.uninstall",
+      effect: "irreversible",
+      summary: "Takes an installed application away, with the version before it; what it kept of this person's stays",
+      params: [{ name: "name", type: "string", doc: "the application's" }],
+      result: "json",
+      cost: "instant",
+      undo: "none: it is installed again from its file",
+      examples: [{ op: "desktop.uninstall", name: "notes" }],
     },
     {
       name: "desktop.input",

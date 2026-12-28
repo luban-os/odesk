@@ -14,7 +14,6 @@ import omui.theme.default_theme;
 import omui.theme.neutral;
 import omui.ui.base;
 import omui.ui.palette;
-import omui.viewdoc;
 import workbench.view;
 
 namespace odesk::shell {
@@ -47,17 +46,12 @@ double number_of(const Value& value, std::string_view key) {
 }  // namespace
 
 struct Interface::State {
-    // A view of a plugin's at a place: its document, read again when its plugin's code is another.
-    struct Shown {
-        std::string               plugin, place, id, file;
-        std::uint64_t             code { 0 };
-        omui::Signal<std::string> document = omui::signal(std::string{});
-    };
-
     omui::Runtime&         ground;
     omui::Runtime&         over;
     Options                options;
     workbench::PluginHost  plugins;
+    std::unique_ptr<workbench::PluginDesign> design;
+    std::unique_ptr<omui::app::Places>       beneath, above;    // what stands in each layer
     Desk*                  desk { nullptr };
     Facts                  facts;
     Ways                   ways;
@@ -65,7 +59,6 @@ struct Interface::State {
     std::vector<std::string> troubles;
     std::size_t            noticed { 0 };
     std::vector<Row>       notices;                   // what went wrong, for as long as it takes to read
-    std::vector<std::unique_ptr<Shown>> shown;
 
     // An empty desktop, until it has said what is there.
     omui::Signal<Value>       state = omui::signal<Value>(omui::parse_json(R"({"version":0,"view":"workspace","screen":[0,0],"current":1,"front":{"window":0,"title":"","program":""}})").value_or(Value{}));
@@ -76,13 +69,13 @@ struct Interface::State {
     std::vector<Value>        done;                   // `desktop.log`, the latest last
     std::uint64_t             read { 0 };             // its last number
     std::vector<Value>        moments;                // `desktop.past`, while the view that shows it is open
+    std::vector<Value>        startable;              // `desktop.programs`, as they were when `find` was opened
     std::size_t               looked { 0 };           // which of them
     bool                      plays { false };
-    omui::Signal<std::uint64_t> places = omui::signal<std::uint64_t>(0);    // another when what stands at them is
     omui::Signal<std::uint64_t> moved = omui::signal<std::uint64_t>(0);     // another when windows set out
 
     State(omui::Runtime& ground, omui::Runtime& over, Options given)
-        : ground{ground}, over{over}, options{std::move(given)}, plugins{workbench::HostOptions{.product = "odesk", .gives = {std::string(workbench::workbench_interface), "desk@1"}}} {}
+        : ground{ground}, over{over}, options{std::move(given)}, plugins{workbench::HostOptions{.product = "odesk", .gives = {"desk@1"}, .project = options.own.parent_path()}} {}
 
     void trouble(std::string what) {
         const auto id = std::format("notice-{}", ++noticed);
@@ -156,7 +149,7 @@ struct Interface::State {
         if (!desk) return;
         if (answered) args.set("answer", std::string("yes"));
         const std::string given = args.map() ? args.json() : std::string("{}");
-        if (standing(std::string(open.peek().as_string()), "find")) opens({});    // found, and done
+        if (standing(std::string(open.peek().as_string()), "desk/find")) opens({});    // found, and done
         std::string       line = given.size() > 2 ? std::format(R"({{"op":{},{})", mlibs::quote::json(operation), given.substr(1)) : std::format(R"({{"op":{}}})", mlibs::quote::json(operation));
         desk->ask(std::move(line), [this](const Answer& answer) {
             if (!answer.done) trouble(answer.error.empty() ? std::string("the desktop did not do it") : answer.error);
@@ -170,13 +163,20 @@ struct Interface::State {
         });
     }
     [[nodiscard]] bool standing(std::string_view id, std::string_view place) const {
-        return !id.empty() && std::ranges::any_of(shown, [&](const auto& one) { return one->id == id && one->place == place; });
+        return above && above->stands(place, id);
     }
     void opens(std::string view) {
+        if (view.empty() && open.peek().as_string().empty()) return;
         if (open.peek().as_string() == view) view.clear();
         open.set(Value(view));
         plays = false, moments.clear(), looked = 0;
         if (looks_back()) reads_past();
+        if (desk && standing(std::string(view), "desk/find"))
+            desk->ask(R"({"op":"desktop.programs"})", [this](const Answer& answer) {
+                const auto* const all = answer.data.get("programs");
+                startable = all && all->list() ? *all->list() : std::vector<Value>{};
+                finds();
+            });
         if (desk) desk->ask(std::format(R"({{"op":"interface.type","on":{}}})", !view.empty()));
     }
     // The desktop's operations as verbs: a person's hand on a view asks what an agent's request does.
@@ -206,30 +206,58 @@ struct Interface::State {
                                   [this](const Value&) -> omui::VerbResult { return opens({}), Value{}; });
     }
 
-    // What `find` finds: every window by its name, the workspaces, and all the desktop can do.
+    // What `find` finds, in this order where nothing is typed: the windows by their names, what a person does with the one in
+    // front, the workspaces, what the desktop shows and does as a whole. What only an agent asks for is an agent's to find.
     void finds() {
         auto& set = omui::palette::command_set("desktop");
-        const auto asks_it = [this](const omui::palette::Call& call) -> omui::palette::Outcome { return asks(call.operation, call.args, call.answer == "yes"), omui::palette::Outcome{}; };
-        if (std::ranges::none_of(set.commands(), [](const auto& command) { return command.source == "desktop"; })) set.add_catalog("desktop", desktop_catalog::catalog, asks_it);
-        set.remove("windows"), set.remove("remarks");
-        // Something said to whoever works here, at the window in front; they find it among the desktop's remarks.
+        while (!set.commands().empty()) set.remove(std::string(set.commands().front().source));
+        const auto offers = [&](std::string id, std::string title, std::string keywords, std::function<void()> does) {
+            set.add({.id = std::move(id), .source = "desktop", .operation = {}, .title = std::move(title), .keywords = std::move(keywords), .params = {}, .effect = omui::Effect::reversible},
+                    [does = std::move(does)](const omui::palette::Call&) -> omui::palette::Outcome { return does(), omui::palette::Outcome{}; });
+        };
+        const auto words = [](std::string_view key, const Value& of = Value{}.set("window", std::string{})) { return omui::translate(std::format("find.{}", key), of); };
+        if (const auto* const all = facts.all.get("windows"); all && all->list())
+            for (const auto& each : *all->list()) {
+                const auto number = static_cast<std::int64_t>(number_of(each, "window"));
+                offers(std::format("window.{}", number), text_of(each, "title"), text_of(each, "program"), [this, number] { asks("desktop.focus", Value{}.set("window", number)); });
+            }
+        for (const auto& each : startable) {
+            const auto name = text_of(each, "name");
+            offers("start." + name, words("start", Value{}.set("program", text_of(each, "title"))), std::format("start open run {} {}", name, text_of(each, "summary")), [this, name] { asks("desktop.start", Value{}.set("name", name)); });
+        }
         const auto* const front = facts.all.get("front");
         const auto        window = front ? static_cast<std::int64_t>(number_of(*front, "window")) : 0;
-        set.add({.id = "remark", .source = "remarks", .operation = "remark", .title = window ? omui::translate("find.remark", Value{}.set("window", text_of(*front, "title"))) : omui::translate("find.remark.desktop", Value{}), .keywords = "agent remark note tell say", .params = {{.name = "text", .type = "string", .doc = omui::translate("find.remark.text", Value{}), .values = {}}}, .effect = omui::Effect::reversible},
-                [this, window](const omui::palette::Call& call) -> omui::palette::Outcome { return remarks(window, text_of(call.args, "text")), omui::palette::Outcome{}; });
-        const auto* const all = facts.all.get("windows");
-        if (!all || !all->list()) return;
-        for (const auto& each : *all->list()) {
-            const auto number = each.get("window")->as_int();
-            set.add({.id = std::format("window.{}", number), .source = "windows", .operation = "desktop.focus", .title = text_of(each, "title"), .keywords = text_of(each, "program"), .params = {}, .effect = omui::Effect::reversible},
-                    [this, number](const omui::palette::Call&) -> omui::palette::Outcome { return asks("desktop.focus", Value{}.set("window", number)), omui::palette::Outcome{}; });
+        const auto        named = Value{}.set("window", front ? text_of(*front, "title") : std::string{});
+        if (window) {
+            offers("whole", words("whole", named), "fullscreen maximize", [this, window] { asks("desktop.stand", Value{}.set("window", window).set("as", std::string("fullscreen"))); });
+            offers("away", words("away", named), "minimize hide", [this, window] { asks("desktop.stand", Value{}.set("window", window).set("as", std::string("put_away"))); });
+            offers("close", words("close", named), "quit", [this, window] { asks("desktop.close", Value{}.set("window", window), true); });
         }
+        if (const auto* const all = facts.all.get("workspaces"); all && all->list())
+            for (const auto& each : *all->list()) {
+                const auto number = static_cast<std::int64_t>(number_of(each, "workspace"));
+                if (const auto* const current = each.get("current"); current && current->as_bool()) continue;
+                const auto name = text_of(each, "name");
+                offers(std::format("workspace.{}", number), name.empty() ? words("workspace", Value{}.set("number", number)) : name, "workspace desktop", [this, number] { asks("desktop.show", Value{}.set("workspace", number)); });
+            }
+        const auto is = [this](std::string_view name) { const auto* const one = facts.all.get(name); return one && one->as_bool(); };
+        const bool dark = is("dark"), stopped = is("stopped");
+        offers("everything", words("everything"), "overview plane", [this] { asks("desktop.overview", Value{}); });
+        offers("dark", words(dark ? "light" : "dark"), "appearance theme light dark", [this, dark] { asks("desktop.appearance", Value{}.set("dark", !dark)); });
+        offers("watch", words("watch"), "agents watch log", [this] { opens("watch"); });
+        offers("replay", words("replay"), "past history replay", [this] { opens("replay"); });
+        offers("stop", words(stopped ? "go_on" : "stop"), "agents stop", [this, stopped] { asks(stopped ? "desktop.go_on" : "desktop.stop", Value{}); });
+        // Something said to whoever works here, at the window in front; they find it among the desktop's remarks.
+        set.add({.id = "remark", .source = "desktop", .operation = {}, .title = window ? words("remark", named) : words("remark.desktop"), .keywords = "agent remark note tell say", .params = {{.name = "text", .type = "string", .doc = words("remark.text"), .values = {}}}, .effect = omui::Effect::reversible},
+                [this, window](const omui::palette::Call& call) -> omui::palette::Outcome { return remarks(window, text_of(call.args, "text")), omui::palette::Outcome{}; });
     }
 
     // ── the plugins and where they stand ──
 
     void find_plugins() {
-        for (const auto& directory : options.plugins)
+        std::error_code failed;
+        if (!options.own.empty()) std::filesystem::create_directories(options.own, failed);
+        for (const auto& directory : options.own.empty() ? options.plugins : std::vector{options.own})
             for (const auto& problem : plugins.discover(directory)) trouble(problem.text());
         std::vector<std::string> names;
         for (const auto* const each : plugins.plugins()) names.push_back(each->manifest.name);
@@ -237,42 +265,44 @@ struct Interface::State {
             if (const auto enabled = plugins.enable(name); !enabled) trouble(enabled.error());
             else if (const auto active = plugins.activate(name); !active) trouble(active.error());
         }
-        workbench::speak(plugins);
-        for (const auto* const each : plugins.plugins()) {
-            if (each->state != workbench::PluginState::active) continue;
-            const auto stands = [&](std::string place, std::string id, const std::string& file) {
-                auto one = std::make_unique<Shown>(each->manifest.name, std::move(place), std::move(id), file, each->code);
-                auto text = workbench::read_view(each->directory / file);
-                if (!text) return trouble(std::format("`{}`: {}", each->manifest.name, text.error()));
-                one->document.set(*std::move(text));
-                shown.push_back(std::move(one));
-            };
-            if (!each->manifest.bar.empty()) stands("bar", each->manifest.name, each->manifest.bar);
-            for (const auto& view : each->manifest.desk) stands(view.place, view.id, view.view);
-        }
-        places.set(places.peek() + 1);
+        const auto places_of = [this](omui::Runtime& runtime, std::vector<std::string> which) {
+            return std::make_unique<omui::app::Places>(runtime, plugins, omui::app::PlacesOptions{
+                .which = std::move(which),
+                .gives = [this](std::string_view name) -> std::optional<omui::Signal<Value>> {
+                    if (name == "state") return state;
+                    if (name == "time") return time;
+                    if (name == "open") return open;
+                    if (name == "room") return room;
+                    if (name == "then") return then;
+                    return std::nullopt;
+                },
+                .models = {kLists.begin(), kLists.end()},
+                .trouble = [this](std::string what) { trouble(std::move(what)); },
+                .keeps = &runtime == &over});
+        };
+        beneath = places_of(ground, {"desk/ground"}), above = places_of(over, {"desk/bar", "desk/find", "desk/views", "desk/notices"});
+        if (options.own.empty()) return;
+        const auto shows = [this](const workbench::PluginEntry& plugin) { return beneath->shows(plugin.manifest, plugin.directory).and_then([&] { return above->shows(plugin.manifest, plugin.directory); }); };
+        design = std::make_unique<workbench::PluginDesign>(plugins, options.own, workbench::DesignOptions{.history = {}, .shows = shows, .commits = true,
+            // A version of the desktop is its interface and how it stands.
+            .beside = workbench::Beside{.path = std::string(kStands),
+                                        .read = [this]() -> std::optional<std::string> { return facts.version ? std::optional(stands_of(facts.all)) : std::nullopt; },
+                                        .put = [this](std::string_view stands) -> std::expected<void, std::string> {
+                                            const auto asked = requests_for(stands, facts.all);
+                                            if (!asked) return std::unexpected(asked.error());
+                                            if (desk) for (const auto& line : *asked) desk->ask(line);
+                                            return {};
+                                        }}});
+        if (!options.plugins.empty())
+            if (const auto follows = design->follows(options.plugins.front()); !follows) trouble(follows.error());
+        beneath->stand(), above->stand();
+        for (auto* const runtime : {&ground, &over}) runtime->add_subject(*design);    // a program is read by the first of its windows (opensal §13)
     }
-    Element placed(const Shown& one) {
-        omui::viewdoc::PlacedOptions how{.load = {.file = one.file,
-                                                  .provide = [this](std::string_view name) -> std::optional<omui::Signal<Value>> {
-                                                      if (name == "state") return state;
-                                                      if (name == "time") return time;
-                                                      if (name == "open") return open;
-                                                      if (name == "room") return room;
-                                                      if (name == "then") return then;
-                                                      return std::nullopt;
-                                                  }},
-                                         .models = std::vector<std::string>{kLists.begin(), kLists.end()},
-                                         .refused = [this, plugin = one.plugin, file = one.file](const std::vector<omui::viewdoc::Diagnostic>& what) { trouble(std::format("`{}`: {}", plugin, workbench::said_of(what, file))); }};
-        auto shows = omui::viewdoc::placed(one.document, std::move(how));
-        shows.prop("pointer_events", omui::Prop<std::string>(std::string("children")));       // where it draws nothing, what lies beneath is pressed
-        return shows;
-    }
-    std::vector<Element> all_at(std::string_view place, std::string_view id = {}) {
-        std::vector<Element> out;
-        for (const auto& each : shown)
-            if (each->place == place && (id.empty() || each->id == id)) out.push_back(placed(*each));
-        return out;
+    // Where a view draws nothing, what lies beneath is pressed.
+    static std::vector<Element> all_at(omui::app::Places& places, std::string_view place, std::string_view id = {}) {
+        auto all = places.at(place, id);
+        for (auto& each : all) each.prop("pointer_events", omui::Prop<std::string>(std::string("children")));
+        return all;
     }
 
     // ── the layers ──
@@ -295,45 +325,46 @@ struct Interface::State {
         return omui::painter({.id = "look_at", .width = kWhole, .height = kWhole, .paint = [this](omui::PaintContext& ctx) {
             (void)moved.get();
             each_look_at([&](const Value& one) {
-                const auto window = static_cast<std::uint64_t>(number_of(one, "window"));
-                const auto place = window ? drawn_at(window) : std::optional{omui::Rect{0, 0, ctx.size.width, ctx.size.height}};
-                if (!place) return;
-                auto at = *place;
-                if (const auto* const part = one.get("at"); part && part->list() && part->list()->size() == 4) {
-                    const auto four = [&](std::size_t n) { return static_cast<float>((*part->list())[n].as_double()); };
-                    at = {at.x + four(0), at.y + four(1), four(2), four(3)};
-                }
+                const auto part = part_of(one, ctx.size);
+                if (!part) return;
+                const auto at = *part;
                 ctx.list.stroke_round_rect({at.x + 1.5f, at.y + 1.5f, at.width - 3, at.height - 3}, omui::CornerRadii::all(6), 3, mrender::Paint::solid(omui::agent_ink(ctx.theme, static_cast<std::size_t>(participant_of(text_of(one, "who"))))));
             });
             if (ways.moving(ctx.services.now().count())) ctx.services.invalidate_paint(ctx.node);
         }});
     }
+    // The keys the desktop leaves to its interface: Super and the space bar, which has it typed to, open what finds, or shut it.
+    void takes_keys() {
+        omui::palette::command_set("keys").add({.id = "find", .source = "interface", .operation = "interface.open", .title = "find", .keywords = {}, .params = {}, .effect = omui::Effect::reversible},
+                                               [this](const omui::palette::Call&) -> omui::palette::Outcome { return opens("find"), omui::palette::Outcome{}; });
+        if (auto& keys = omui::palette::keymap("desktop"); keys.bindings().empty()) (void)keys.add("Super+Space", "find");
+    }
     Element upper() {
+        return omui::command_keys({.id = "over.keys", .keymap = "desktop", .set = "keys", .width = kWhole, .height = kWhole}, {layers()});
+    }
+    Element layers() {
         return omui::stack({.id = "over", .width = kWhole, .height = kWhole},
                            {ways_frames(), outlines(),
                             omui::column({.id = "over.page", .width = kWhole, .height = kWhole},
-                                         {omui::column({.id = "bar", .width = kWhole, .height = static_cast<float>(options.bar), .shrink = 0.0f}, {omui::dynamic([this] { return (void)places.get(), omui::untracked([&] { return all_at("bar"); }); })}),
+                                         {omui::column({.id = "bar", .width = kWhole, .height = static_cast<float>(options.bar), .shrink = 0.0f}, {omui::dynamic([this] { return all_at(*above, "desk/bar"); })}),
                                           omui::stack({.id = "views", .width = kWhole, .min_height = 0.0f, .grow = 1.0f},
                                                       {omui::dynamic([this] {
                                                            const auto which = std::string(open.get().as_string());
-                                                           (void)places.get();
-                                                           return omui::untracked([&] {
-                                                               if (which.empty()) return std::vector<Element>{};
-                                                               auto out = all_at("find", which);
-                                                               out.append_range(all_at("views", which));
-                                                               return out;
-                                                           });
+                                                           if (which.empty()) return std::vector<Element>{};
+                                                           auto out = all_at(*above, "desk/find", which);
+                                                           out.append_range(all_at(*above, "desk/views", which));
+                                                           return out;
                                                        }),
-                                                       omui::dynamic([this] { return (void)places.get(), omui::untracked([&] { return all_at("notices"); }); })})})});
+                                                       omui::dynamic([this] { return all_at(*above, "desk/notices"); })})})});
     }
     Element lower() {
-        return omui::stack({.id = "ground", .width = kWhole, .height = kWhole}, {omui::dynamic([this] { return (void)places.get(), omui::untracked([&] { return all_at("ground"); }); })});
+        return omui::stack({.id = "ground", .width = kWhole, .height = kWhole}, {omui::dynamic([this] { return all_at(*beneath, "desk/ground"); })});
     }
 
     // ── what is so ──
 
     void told(Facts now) {
-        ways.less_motion(over.less_motion());
+        ways.less_motion(over.reduce_motion());                    // as the person wants it: where a window went is told on a slow machine too
         ways.told(now, over.now().count());
         facts = std::move(now);
         if (const auto* const dark = facts.all.get("dark"); dark && dark->as_bool() != coloured_dark) follows_theme(dark->as_bool(), 40);
@@ -372,7 +403,7 @@ struct Interface::State {
             std::int64_t of = 0;
             if (windows && windows->list()) of = std::ranges::count(*windows->list(), name, [](const Value& one) { return text_of(one, "program"); });
             const bool did = last != done.rend();
-            agents.push_back({std::format("agent-{}", agents.size()), Value{}.set("name", name).set("actor", actor).set("role", text_of(each, "role")).set("number", static_cast<std::int64_t>(agents.size())).set("windows", of)
+            agents.push_back({std::format("agent-{}", agents.size()), Value{}.set("name", name).set("actor", actor).set("position", text_of(each, "position")).set("number", static_cast<std::int64_t>(agents.size())).set("windows", of)
                                          .set("last", did ? text_of(*last, "words") : std::string{}).set("done", !did || text_of(*last, "outcome") == "needs-answer" || (last->get("done") && last->get("done")->as_bool())).set("when", did ? text_of(*last, "when") : std::string{})});
         }
         put("agents", agents);
@@ -384,24 +415,44 @@ struct Interface::State {
         using meng::agent::ActKind;
         auto* const acts = over.kernel_books().acts.get();
         auto* const presence = over.kernel_books().presence.get();
-        const auto  actor = text_of(what, "actor");
+        // An answer ends the asking of the one it is given to.
+        const bool  answered = text_of(what, "operation") == "approve";
+        const auto  actor = text_of(what, answered ? "of" : "actor");
         if (!acts || !presence || !actor.starts_with("agent:")) return;
         constexpr std::array<std::pair<std::string_view, ActKind>, 10> kinds{{{"desktop.focus", ActKind::select}, {"desktop.show", ActKind::select}, {"desktop.move", ActKind::move}, {"desktop.place", ActKind::move}, {"desktop.stand", ActKind::set},
                                                                              {"desktop.workspace", ActKind::set}, {"desktop.close", ActKind::remove}, {"desktop.dismiss", ActKind::remove}, {"desktop.input", ActKind::run}, {"desktop.pointed", ActKind::look}}};
         const auto operation = text_of(what, "operation");
         const auto kind = std::ranges::find(kinds, operation, &std::pair<std::string_view, ActKind>::first);
-        const bool well = what.get("done") && what.get("done")->as_bool();
+        const bool well = answered ? text_of(what, "answer") == "yes" : what.get("done") && what.get("done")->as_bool();
         const auto window = static_cast<std::int64_t>(number_of(what, "window"));
         const double now = over.now().count();
         presence->come(actor, now);
-        meng::agent::Act act{.actor = actor, .kind = text_of(what, "outcome") == "needs-answer" ? ActKind::ask : !well ? ActKind::refuse : kind == kinds.end() ? ActKind::look : kind->second, .operation = operation, .targets = {}, .text = text_of(what, "words"), .at = now};
-        if (window > 0) act.targets.push_back({"desktop", std::format("window/{}", window)});
+        meng::agent::Act act{.actor = actor, .kind = text_of(what, "outcome") == "needs-answer" ? ActKind::ask : !well ? ActKind::refuse : kind == kinds.end() ? ActKind::look : kind->second, .operation = operation, .targets = {}, .intent = text_of(what, "words"), .text = text_of(what, "words"), .at = now};
+        if (operation == "desktop.look_at" && well) act.targets.push_back({"desktop", std::format("look_at/{}", actor)});
+        else if (window > 0) act.targets.push_back({"desktop", std::format("window/{}", window)});
         act.number = acts->begin(act), act.ended = now;
         acts->end(act);
     }
-    // Where a window is drawn now, for who marks something at it.
+    // What a request to look is about, as it is drawn now: a part of a window or the whole of it, or the screen.
+    std::optional<omui::Rect> part_of(const Value& look_at, omui::Size screen) const {
+        const auto window = static_cast<std::uint64_t>(number_of(look_at, "window"));
+        const auto place = window ? drawn_at(window) : std::optional{omui::Rect{0, 0, screen.width, screen.height}};
+        const auto* const part = look_at.get("at");
+        if (!place || !part || !part->list() || part->list()->size() != 4) return place;
+        const auto four = [&](std::size_t n) { return static_cast<float>((*part->list())[n].as_double()); };
+        return omui::Rect{place->x + four(0), place->y + four(1), four(2), four(3)};
+    }
+    // Where a window is drawn now, or what one asks the person to look at, for who marks something at it.
     std::optional<omui::Rect> drawn(const omui::Showing& what) const {
-        if (what.target.subject != "desktop" || !what.target.at.starts_with("window/")) return std::nullopt;
+        if (what.target.subject != "desktop") return std::nullopt;
+        if (what.target.at.starts_with("look_at/")) {
+            std::optional<omui::Rect> last;
+            each_look_at([&](const Value& one) {
+                if (text_of(one, "who") == std::string_view(what.target.at).substr(8)) last = part_of(one, over.size());
+            });
+            return last;
+        }
+        if (!what.target.at.starts_with("window/")) return std::nullopt;
         std::uint64_t id = 0;
         const auto    digits = std::string_view(what.target.at).substr(7);
         std::from_chars(digits.data(), digits.data() + digits.size(), id);
@@ -444,7 +495,7 @@ struct Interface::State {
         });
     }
     static Value moment_of(std::int64_t index, std::int64_t count) { return Value{}.set("index", index).set("count", count).set("text", std::string{}).set("words", std::string{}).set("name", std::string{}).set("plays", false); }
-    [[nodiscard]] bool looks_back() const { return standing(std::string(open.peek().as_string()), "views") && open.peek().as_string() == std::string_view{"replay"}; }
+    [[nodiscard]] bool looks_back() const { return standing(std::string(open.peek().as_string()), "desk/views") && open.peek().as_string() == std::string_view{"replay"}; }
     void reads_past() {
         if (!desk) return;
         desk->ask(R"({"op":"desktop.past"})", [this](const Answer& answer) {
@@ -547,13 +598,19 @@ Interface::Interface(omui::Runtime& ground, omui::Runtime& over, Options options
     state.give_verbs(ground), state.give_verbs(over);
     for (const auto name : kLists) state.put(name, {});
     state.find_plugins();
+    state.takes_keys();
     state.tells_time();
     ground.mount("main", state.lower());
     over.mount("main", state.upper());
     omui::show_agent_presence(over);                                       // who is at work, over everything
 }
 Interface::~Interface() {
+    if (state_->design)
+        for (auto* const runtime : {&state_->ground, &state_->over}) runtime->remove_subject(*state_->design);
     for (auto* const runtime : {&state_->ground, &state_->over}) runtime->unmount("main");
+    // The sets are the program's; what is asked of this interface goes with it.
+    for (const auto source : {"desktop", "windows", "remarks"}) omui::palette::command_set("desktop").remove(source);
+    omui::palette::command_set("keys").remove("interface");
 }
 
 void Interface::meets(Desk& desk) {
@@ -564,5 +621,6 @@ void Interface::meets(Desk& desk) {
 void Interface::told(Facts facts) { state_->told(std::move(facts)); }
 const std::vector<std::string>& Interface::troubles() const { return state_->troubles; }
 workbench::PluginHost& Interface::plugins() { return state_->plugins; }
+workbench::PluginDesign* Interface::design() { return state_->design.get(); }
 
 }  // namespace odesk::shell

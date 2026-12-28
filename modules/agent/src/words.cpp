@@ -16,17 +16,78 @@ struct Asks { std::string_view operation, text; };    // `{window}`, `{program}`
 struct Tongue {
     std::string_view      begins;                     // of a locale
     Phrases               phrases;
-    std::string_view      quote, says, irreversible, external, reversible, saw;
-    std::array<Asks, 16>   asks;
+    std::string_view      quote, says, irreversible, external, reversible, saw, ends, allowed, refused;
+    std::string_view      within;                     // a request of a program's own: which program, what it says of it
+    std::vector<Asks>     asks;                       // the desktop's operations, and those of its interface
 };
 const std::array<Tongue, 2>& tongues() {
     static const std::array<Tongue, 2> all{{
-        {"zh", {.stops = "停止 Agent", .goes_on = "让 Agent 继续", .asks = "{} 请求", .yes = "允许这一次", .no = "不允许"}, "「{}」", "{0} 的理由：{1}", "做了之后不能撤回。", "它做了什么，桌面不知道，也不能撤回。", "做了之后可以撤回。", "{0} 看了你指着的东西：{1}",
-         {{{"desktop.close", "关闭窗口 {window}"}, {"desktop.dismiss", "让程序 {program} 离开，连同它的窗口"}, {"desktop.input", "像你的手一样操作 {window}：{does}"}, {"desktop.move", "把窗口 {window} 移到工作区 {workspace}"},
-           {"desktop.focus", "把窗口 {window} 放到前面"}, {"desktop.place", "把窗口 {window} 放到 {at}"}, {"desktop.stand", "窗口 {window} 改为 {as}"}, {"desktop.show", "显示工作区 {workspace}"}, {"desktop.workspace", "更改工作区 {workspace}：{name} {rule}"}, {"desktop.overview", "显示整个平面"}, {"desktop.appearance", "更改明暗"}, {"desktop.stop", "停止所有 Agent"}, {"desktop.go_on", "让 Agent 继续"}, {"desktop.pointed", "看你指着的东西：{why}"}, {"desktop.look_at", "请你看：{why}"}, {"desktop.looked", "收起请你看的一处"}}}},
-        {"", {}, "“{}”", "{0} says why: {1}", "Once done it cannot be taken back.", "What it does is not known to the desktop, and cannot be taken back.", "It can be taken back.", "{0} looked at what you point at: {1}",
-         {{{"desktop.close", "Close the window {window}"}, {"desktop.dismiss", "Let the program {program} go, and its windows with it"}, {"desktop.input", "Use {window} as your hand would: {does}"}, {"desktop.move", "Move the window {window} to workspace {workspace}"},
-           {"desktop.focus", "Bring the window {window} to the front"}, {"desktop.place", "Put the window {window} at {at}"}, {"desktop.stand", "Have the window {window} {as}"}, {"desktop.show", "Show workspace {workspace}"}, {"desktop.workspace", "Change workspace {workspace}: {name} {rule}"}, {"desktop.overview", "Show the whole plane"}, {"desktop.appearance", "Change between light and dark"}, {"desktop.stop", "Stop every agent"}, {"desktop.go_on", "Let the agents go on"}, {"desktop.pointed", "Look at what you point at: {why}"}, {"desktop.look_at", "Ask you to look: {why}"}, {"desktop.looked", "Put away what you were asked to look at"}}}},
+        {"zh", {.stops = "停止 Agent", .goes_on = "让 Agent 继续", .asks = "{} 请求", .yes = "允许这一次", .no = "不允许"}, "「{}」", "{0} 的理由：{1}", "做了之后不能撤回。", "它做了什么，桌面不知道，也不能撤回。", "做了之后可以撤回。", "{0} 看了你指着的东西：{1}", "「{0}」意外退出了", "允许了 {0}：{1}", "没有允许 {0}：{1}",
+         "在 {0} 里：{1}",
+         {
+             {"desktop.close", "关闭窗口 {window}"},
+             {"desktop.dismiss", "让程序 {program} 离开，连同它的窗口"},
+             {"desktop.input", "像你的手一样操作 {window}：{does}"},
+             {"desktop.move", "把窗口 {window} 移到工作区 {workspace}"},
+             {"desktop.focus", "把窗口 {window} 放到前面"},
+             {"desktop.place", "把窗口 {window} 放到 {at}"},
+             {"desktop.stand", "窗口 {window} 改为 {as}"},
+             {"desktop.show", "显示工作区 {workspace}"},
+             {"desktop.workspace", "更改工作区 {workspace}：{name} {rule}"},
+             {"desktop.overview", "显示整个平面"},
+             {"desktop.appearance", "更改明暗"},
+             {"desktop.stop", "停止所有 Agent"},
+             {"desktop.go_on", "让 Agent 继续"},
+             {"desktop.pointed", "看你指着的东西：{why}"},
+             {"desktop.look_at", "请你看：{why}"},
+             {"desktop.looked", "收起请你看的一处"},
+             {"desktop.level", "让 {agent} 不问你就能做到 {level}"},
+             {"desktop.grant", "允许：{grant}"},
+             {"desktop.take_back", "收回第 {number} 项允许"},
+             {"desktop.start", "启动 {name}"},
+             {"desktop.install", "安装应用 {file}"},
+             {"desktop.previous", "把应用 {name} 换回上一版"},
+             {"desktop.uninstall", "删去应用 {name}"},
+             {"plugin.edit", "改桌面的界面：{parts}"},
+             {"plugin.disable", "不再显示界面里的 {name}"},
+             {"plugin.enable", "显示界面里的 {name}"},
+             {"plugin.history.revert", "把桌面换回 {to} 时的样子"},
+             {"plugin.history.switch", "把桌面换成 {to} 的样子"},
+             {"plugin.history.merge", "把 {from} 的改动并入桌面"},
+         }},
+        {"", {}, "“{}”", "{0} says why: {1}", "Once done it cannot be taken back.", "What it does is not known to the desktop, and cannot be taken back.", "It can be taken back.", "{0} looked at what you point at: {1}", "“{0}” ended unexpectedly", "Allowed {0}: {1}", "Did not allow {0}: {1}",
+         "In {0}: {1}",
+         {
+             {"desktop.close", "Close the window {window}"},
+             {"desktop.dismiss", "Let the program {program} go, and its windows with it"},
+             {"desktop.input", "Use {window} as your hand would: {does}"},
+             {"desktop.move", "Move the window {window} to workspace {workspace}"},
+             {"desktop.focus", "Bring the window {window} to the front"},
+             {"desktop.place", "Put the window {window} at {at}"},
+             {"desktop.stand", "Have the window {window} {as}"},
+             {"desktop.show", "Show workspace {workspace}"},
+             {"desktop.workspace", "Change workspace {workspace}: {name} {rule}"},
+             {"desktop.overview", "Show the whole plane"},
+             {"desktop.appearance", "Change between light and dark"},
+             {"desktop.stop", "Stop every agent"},
+             {"desktop.go_on", "Let the agents go on"},
+             {"desktop.pointed", "Look at what you point at: {why}"},
+             {"desktop.look_at", "Ask you to look: {why}"},
+             {"desktop.looked", "Put away what you were asked to look at"},
+             {"desktop.level", "Let {agent} do unasked: {level}"},
+             {"desktop.grant", "Allow: {grant}"},
+             {"desktop.take_back", "Take back the grant {number}"},
+             {"desktop.start", "Start {name}"},
+             {"desktop.install", "Install the application {file}"},
+             {"desktop.previous", "Put the version before of {name} back"},
+             {"desktop.uninstall", "Take the application {name} away"},
+             {"plugin.edit", "Change the desktop's interface: {parts}"},
+             {"plugin.disable", "Take {name} out of the desktop's interface"},
+             {"plugin.enable", "Put {name} into the desktop's interface"},
+             {"plugin.history.revert", "Have the desktop as it was at {to}"},
+             {"plugin.history.switch", "Have the desktop as it is on {to}"},
+             {"plugin.history.merge", "Take what was changed on {from} into the desktop"},
+         }},
     }};
     return all;
 }
@@ -41,10 +102,21 @@ std::string shortened(std::string text) {
     return text.substr(0, cut) + " …";
 }
 
+// What an edit of the interface is of: its parts, not their files (`bar, find`).
+std::string parts_of(const mlibs::json::Node& edit) {
+    std::vector<std::string> paths{std::string(edit["path"].text().value_or(""))}, parts;
+    for (const auto& [path, text] : edit["files"].members()) paths.push_back(path);
+    for (const auto& path : paths)
+        if (const auto part = path.substr(0, path.find('/')); !part.empty() && !std::ranges::contains(parts, part)) parts.push_back(part);
+    return shortened(parts | std::views::join_with(std::string_view(", ")) | std::ranges::to<std::string>());
+}
+
 }  // namespace
 
 const Phrases& phrases_in(std::string_view locale) { return tongue_of(locale).phrases; }
 
+std::string words_of_end(std::string_view program, std::string_view locale) { return said(tongue_of(locale).ends, program); }
+std::string words_of_answer(bool yes, std::string_view who, std::string_view what, std::string_view locale) { return said(yes ? tongue_of(locale).allowed : tongue_of(locale).refused, who, what); }
 std::string words_of_look(std::string_view who, std::string_view why, std::string_view locale) { return shortened(said(tongue_of(locale).saw, who, why)); }
 
 std::optional<std::string> words_of(std::string_view operation, std::string_view request, const Facts& facts, std::string_view locale) {
@@ -53,6 +125,7 @@ std::optional<std::string> words_of(std::string_view operation, std::string_view
     if (known == tongue.asks.end()) return std::nullopt;
     const auto  asked = mlibs::json::Document::parse(std::string(request), "request");
     const auto  named = [&](std::string_view key) -> std::string {
+        if (key == "parts") return asked ? parts_of(asked->root()) : std::string{};
         const auto value = asked ? asked->root()[key] : mlibs::json::Node{};
         if (!value) return key == "window" ? said(tongue.quote, "…") : std::string{};
         const auto number = value.integer();
@@ -72,13 +145,34 @@ std::optional<std::string> words_of(std::string_view operation, std::string_view
     return out;
 }
 
+namespace {
+
+// A request of a program's own, by what the program says of it (the approval's basis, `name: what it says`); of the desktop's
+// interface, in the desktop's. None: it is something else.
+std::optional<std::string> words_within(const meng::agent::Approval& asked, const Facts& facts, std::string_view locale) {
+    if (asked.operation != "desktop.request") return std::nullopt;
+    const auto& tongue = tongue_of(locale);
+    const auto  request = mlibs::json::Document::parse(asked.request, "request");
+    if (!request) return std::nullopt;
+    const auto says = request->root()["says"];
+    if (!request->root()["window"])
+        if (auto of_interface = words_of(says["op"].text().value_or(""), says.dump(), facts, locale)) return of_interface;
+    const auto cut = asked.basis.find(": ");
+    auto       name = asked.basis.substr(0, cut);
+    if (const auto number = request->root()["window"].integer())
+        if (const auto it = std::ranges::find(facts.windows, static_cast<WindowId>(*number), &Facts::Window::id); it != facts.windows.end()) name = it->title;
+    return said(tongue.within, said(tongue.quote, name), shortened(cut == asked.basis.npos || cut + 2 >= asked.basis.size() ? std::string(says["op"].text().value_or("")) : asked.basis.substr(cut + 2)));
+}
+
+}  // namespace
+
 Question question_of(const meng::agent::Approval& asked, const Facts& facts, std::string_view locale) {
     const auto& tongue = tongue_of(locale);
     // What it has no words for, another subject's, is said as it was asked.
-    Question out{.number = 0, .who = asked.actor.name, .what = words_of(asked.operation, asked.request, facts, locale).value_or(std::format("{} {}", asked.operation, shortened(asked.request))), .why = {}, .choices = {}};
+    Question out{.number = 0, .who = asked.actor.name, .what = words_within(asked, facts, locale).or_else([&] { return words_of(asked.operation, asked.request, facts, locale); }).value_or(std::format("{} {}", asked.operation, shortened(asked.request))), .why = {}, .choices = {}};
     out.why = std::string(asked.effect == openas::Effect::external ? tongue.external : asked.effect == openas::Effect::irreversible ? tongue.irreversible : tongue.reversible);
     const auto request = mlibs::json::Document::parse(asked.request, "request");
-    if (const auto intent = request ? request->root()["intent"].text().value_or("") : std::string{}; !intent.empty()) out.why += "\n" + said(tongue.says, asked.actor.name, shortened(std::string(intent)));
+    if (const auto intent = !request ? std::string{} : std::string(request->root()["intent"].text().value_or(std::string(request->root()["says"]["why"].text().value_or("")))); !intent.empty()) out.why += "\n" + said(tongue.says, asked.actor.name, shortened(std::string(intent)));
     return out;
 }
 

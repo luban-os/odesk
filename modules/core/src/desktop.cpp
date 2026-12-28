@@ -625,6 +625,7 @@ struct Desktop::State {
 
     // ── keys ─────────────────────────────────────────────────────────
 
+    static constexpr std::array<std::uint16_t, 8> kModifiers{29, 97, 42, 54, 56, 100, 125, 126};    // Ctrl, Shift, Alt and Super, on either side
     // The desktop's own combinations; true where it was one.
     bool own(std::uint32_t symbol, std::uint32_t mods, std::uint16_t code) {
         const bool super = (mods & opensal::mod::super) != 0, alt = (mods & opensal::mod::alt) != 0;
@@ -640,7 +641,13 @@ struct Desktop::State {
             case kRight: plane.move_focus(layout::Direction::right); break;
             case kUp: plane.move_focus(layout::Direction::up); break;
             case kDown: plane.move_focus(layout::Direction::down); break;
-            case kSpace: return interface_typed = true, type_to(interface()), false;
+            // The interface's own: it is typed to, and is told the chord whole, what is held with the stroke too.
+            case kSpace:
+                interface_typed = true, type_to(interface());
+                if (auto* const p = program(typed_to.program))
+                    for (const auto key : held)
+                        if (std::ranges::contains(kModifiers, key)) tell(*p, input::Report{kKeyboard, now(), {Event{ev::key, static_cast<std::uint16_t>(key), 1}.packed()}});
+                return false;
             default: return false;
         }
         return arranged(), true;
@@ -960,6 +967,16 @@ struct Desktop::State {
         const auto workspace = plane.workspace_of(id);
         const auto* const info = workspace ? plane.workspace_info(*workspace) : nullptr;
         return !plane.fullscreen(id) && !plane.maximized(id) && (!info || plane.floating(id) || info->rule == layout::Rule::stack);
+    }
+    // Where its workspace arranges its windows, one is put as a hand puts it: picked up, and let go over the middle of `at`.
+    bool puts(WindowId id, const layout::Rect& at) {
+        const auto* const s = window(id).second;
+        if (plane.view() != layout::View::workspace || plane.workspace_of(id) != plane.current() || plane.fullscreen(id) || plane.maximized(id)) return false;
+        const auto session = plane.begin_drag(id, s->at.x + s->at.width / 2, s->at.y + s->at.height / 2);
+        const auto typed = plane.focused();
+        plane.drop(session, plane.drop_at(session, at.x + at.width / 2, at.y + at.height / 2));
+        if (typed) plane.focus(*typed);  // a hand that puts one down goes on in it; who asks for a place alone does not
+        return true;
     }
     std::optional<std::uint32_t> area_at(const Shape& s) const {
         std::optional<std::uint32_t> found;
@@ -1394,6 +1411,13 @@ std::expected<std::shared_ptr<osal::link::End>, std::string> Desktop::read(std::
     return readers->bring(std::move(who), most);
 }
 
+std::optional<std::uint64_t> Desktop::interface() const {
+    const std::lock_guard held{state_->mutex};
+    for (const auto& [number, p] : state_->programs)
+        if (p->run.shell && !p->over) return number;
+    return std::nullopt;
+}
+
 bool Desktop::dismiss(std::uint64_t run) {
     const std::lock_guard held{state_->mutex};
     auto* const p = state_->program(run);
@@ -1493,8 +1517,9 @@ bool Desktop::maximize(WindowId window, bool on) {
 }
 bool Desktop::place(WindowId window, const layout::Rect& at) {
     const State::Holding held{*state_};
-    if (!state_->window(window).second || !state_->resizes(window) || at.width < 1 || at.height < 1) return false;
-    state_->plane.place(window, at);
+    if (!state_->window(window).second || at.width < 1 || at.height < 1) return false;
+    if (state_->resizes(window)) state_->plane.place(window, at);
+    else if (!state_->puts(window, at)) return false;
     state_->arranged();
     state_->ring();
     return true;

@@ -16,14 +16,12 @@ import odesk.client;
 
 export namespace odesk::agent {
 
-// Who an agent is to this desktop, as Luban's roles are (R51): what it may do unasked, and what it may see.
-//   owner      sees everything and stops anything; what it would change it proposes, and is asked about
-//   admin      does everything there is; may see what the person points at
-//   ordinary   does what can be taken back, and is asked about the rest
-//   observer   reads
-enum class Role : std::uint8_t { ordinary, observer, admin, owner };
-std::optional<Role> role_named(std::string_view name);
-std::string_view    name_of(Role role);
+// There is one kind of agent; what sets one apart is what it was granted (openas). Two positions there are at a desktop, as in
+// the system it is of: its owner, the end of responsibility, who may everything and is asked where nobody else may answer;
+// and its admin, who looks after it from day to day: everything but what is the owner's, and what the others may is the
+// admin's to say. The owner is the person, unless an agent is named.
+enum class Position : std::uint8_t { none, admin, owner };
+std::string_view name_of(Position position);    // "" of none
 
 // What everybody who asks a desktop has in common: what was asked, what changed, where each is, what is remarked, who is asked.
 struct Books {
@@ -36,6 +34,25 @@ struct Books {
     std::shared_ptr<meng::agent::Approvals>   approvals = std::make_shared<meng::agent::Approvals>();
 };
 
+// What can be started upon the desktop, as whoever runs it has it: programs of the system's, and applications a person
+// installed, which can be gone back from and taken away.
+struct Startable {
+    std::string name, title, summary;                 // by which it is started; as this person reads it; what it is
+    bool        installed { false };
+    std::string version, before, publisher;           // of one that is installed; `before`: the version that is kept
+};
+class Programs {
+public:
+    virtual ~Programs() = default;
+    virtual std::vector<Startable> all() = 0;
+    // Started, to come in at this place. What tells that it ended, and by which code.
+    using Ended = std::function<std::optional<int>()>;
+    virtual std::expected<Ended, std::string>     start(std::string_view name, std::vector<std::string> arguments, const std::filesystem::path& place) = 0;
+    virtual std::expected<Startable, std::string> install(const std::filesystem::path& file, const std::optional<std::string>& publisher) = 0;
+    virtual std::expected<Startable, std::string> previous(std::string_view name) = 0;
+    virtual std::expected<void, std::string>      uninstall(std::string_view name) = 0;
+};
+
 // The agents of a desktop as its person has them: who may do what, whom they are asked about and answer, and that all of
 // them stop at one press. What the person is asked, the core shows and hears (`Desktop::trusted`), never an interface.
 class Oversight {
@@ -45,9 +62,28 @@ public:
     explicit Oversight(Desktop& desktop, meng::agent::control::Level level = meng::agent::control::Level::edit, std::string locale = "en");
     ~Oversight();
     // Who may do what, for one that asks here; a person all there is.
-    std::shared_ptr<meng::agent::control::Access> admits(const openas::Actor& actor, Role role = Role::ordinary);
+    std::shared_ptr<meng::agent::control::Access> admits(const openas::Actor& actor, Position position = Position::none, std::optional<meng::agent::control::Level> level = {});
+    // How far one goes unasked, in place of the level every one has: `observe` (reads), `propose`, `edit`, `open`. Said by whom
+    // `grant` is; none: every one's again. What it was.
+    std::expected<std::optional<meng::agent::control::Level>, std::string> level(const openas::Actor& by, std::string_view agent, std::optional<meng::agent::control::Level> level);
+
+    // What an agent may beyond what every one may: given while the desktop runs, by its owner or its admin, never by whom it is
+    // for; taken back at once. Its number.
+    struct Given {
+        std::uint64_t number { 0 };
+        openas::Grant grant;
+        std::string   by;
+    };
+    std::expected<std::uint64_t, std::string> grant(const openas::Actor& by, openas::Grant what);
+    std::expected<Given, std::string>         take_back(const openas::Actor& by, std::uint64_t number);
+    const std::vector<Given>&                 granted() const;
+    Position                                  position_of(const openas::Actor& actor) const;
     const Books& books() const;
     Desktop&     desktop() const;
+    // What can be started, and the folder in which each has a place to come in at.
+    void         starts(std::shared_ptr<Programs> programs, std::filesystem::path folder);
+    Programs*    programs() const;
+    const std::filesystem::path& folder() const;
 
     struct Asked {
         openas::Actor                         actor{openas::Kind::agent, {}, {}};
@@ -64,6 +100,8 @@ public:
     // stay; of one who asks, the latest three. Its number.
     std::uint64_t look_at(Facts::LookAt what);
     bool          looked(std::uint64_t number);
+    // A program that was started here ended, and not as one ends that is done: the person is told.
+    void          ended(std::string_view program);
     void stop(bool stops, std::string_view by);
     bool stopped() const;
     // What was done, in words; the moments that are kept, or one of them: the answers of `desktop.log` and `desktop.past`.
@@ -84,14 +122,19 @@ private:
 std::string json(const Facts& facts);
 
 // The desktop's words (words.cpp): those the core says by itself; an agent's request as a question a person decides by; that
-// an agent looked.
+// an agent looked, and that a program ended by itself.
 const Phrases& phrases_in(std::string_view locale);
 // What a request does, by the names of what it is about; none where there are no words for it.
 std::optional<std::string> words_of(std::string_view operation, std::string_view request, const Facts& facts, std::string_view locale);
 Question       question_of(const meng::agent::Approval& asked, const Facts& facts, std::string_view locale);
 std::string    words_of_look(std::string_view who, std::string_view why, std::string_view locale);
+std::string    words_of_end(std::string_view program, std::string_view locale);
+std::string    words_of_answer(bool yes, std::string_view who, std::string_view what, std::string_view locale);
 
-class DesktopSubject final : public meng::agent::Carded<meng::agent::Subject> {
+// The desktop as a subject: its operations, and itself as a tree of what is on it — the workspaces, their windows, those
+// free on the plane, the programs — each with its properties and the requests that write them (`tree`, `props`). An address
+// (`window/3`) is what a grant, a claim and a remark name it by.
+class DesktopSubject final : public meng::agent::Carded<meng::agent::DesignSubject> {
 public:
     // Without oversight nobody is asked, and nothing stops: a check's.
     explicit DesktopSubject(Desktop& desktop, Oversight* oversight = nullptr);
@@ -102,34 +145,67 @@ public:
     // When one who waits is answered whatever happens; none: nobody waits.
     std::optional<std::chrono::steady_clock::time_point> next() const;
 
+    meng::agent::Facets facets() const noexcept override { return {.operations = true, .structure = true, .properties = true}; }
+    std::optional<Place> place_of(const meng::agent::Request& request) const override;
+    std::expected<std::vector<meng::agent::DesignNode>, std::string> children(std::string_view address) override;
+    std::vector<meng::agent::NodeKind> kinds() const override;
+    std::expected<std::vector<meng::agent::DesignProperty>, std::string> properties(std::string_view address) override;
+
 private:
     struct Waits {
         std::uint64_t                         since { 0 };
         std::chrono::steady_clock::time_point until;
         meng::agent::Answer                   answer;
     };
+    // One that was started and has not come in yet.
+    struct Begins {
+        std::filesystem::path                 place;
+        std::string                           name, title, actor;
+        std::vector<std::uint64_t>            were;                    // the programs there were
+        std::chrono::steady_clock::time_point until;
+        Programs::Ended                       ended;
+        meng::agent::Answer                   answer;
+    };
+    // One that was started here and is upon the desktop; once it is not, its end is looked for a while.
+    struct Runs {
+        std::uint64_t                         run { 0 };
+        std::string                           title;
+        Programs::Ended                       ended;
+        std::chrono::steady_clock::time_point until {};
+    };
+    void starts(const Facts& facts, const meng::agent::Request& request, meng::agent::Answer& answer);
+    void ends();
+    void installs(std::string_view operation, const meng::agent::Request& request, meng::agent::Answer& answer);
     // What passes between one who asks here and a program (`desktop.request`), in the protocol the program speaks.
     struct Conversation {
         struct Asked {
-            std::string                           records;                 // those that came, with commas
+            std::vector<std::string>              records;                 // those that came
             std::chrono::steady_clock::time_point until;
-            meng::agent::Answer                   answer;
+            std::function<void(const Asked&)>     then;                    // all came, or `failed` says why not
+            std::string                           failed;
+            std::string_view                      code;                    // … in openas's word
             bool                                  over { false };
         };
         std::uint64_t                       run { 0 };
         std::string                         who;
+        openas::Effect                      most { openas::Effect::read };
         meng::agent::Exchange               exchange;
         std::shared_ptr<osal::link::End>    end;
         std::unique_ptr<osal::link::Inbox>  inbox;
         std::vector<std::shared_ptr<Asked>> asked;
         std::chrono::steady_clock::time_point used;
     };
-    void requests(const Facts::Window& window, const meng::agent::Request& request, meng::agent::Answer& answer);
+    // One request of a program, by whoever `run` and `who` are, with the most they may do there.
+    void converses(std::uint64_t run, const std::string& who, openas::Effect most, std::string says, std::function<void(const Conversation::Asked&)> then);
+    void requests(std::uint64_t run, std::string_view program, const meng::agent::Request& request, meng::agent::Answer& answer);
     void hears(Conversation& conversation);
 
     Desktop&                                   desktop_;
     Oversight*                                 oversight_;
     std::vector<Waits>                         waits_;
+    std::vector<Begins>                        begins_;
+    std::vector<Runs>                          runs_;
+    std::uint64_t                              seen_ { 0 };                 // the version at which they were looked at
     std::vector<std::unique_ptr<Conversation>> conversations_;
 };
 // The desktop's own interface, at the one place it asks (interface.ops.xdef.ts): each frame of the ways it draws.
@@ -152,7 +228,7 @@ std::shared_ptr<meng::agent::control::Access> access(meng::agent::control::Level
 class Served {
 public:
     // `interface`: of the desktop's own interface, whose subject is there too.
-    Served(Oversight& oversight, std::string name, openas::Actor actor, Role role = Role::ordinary, bool interface = false);
+    Served(Oversight& oversight, std::string name, openas::Actor actor, Position position = Position::none, bool interface = false, std::optional<meng::agent::control::Level> level = {});
     ~Served();
     std::expected<void, std::string> start();
     // What has come is answered: called where `Desktop::turn` is, and by the time it says.

@@ -17,12 +17,12 @@ struct Served::State {
     std::unique_ptr<kernel::Endpoint> endpoint;
 };
 
-Served::Served(Oversight& oversight, std::string name, openas::Actor actor, Role role, bool interface)
+Served::Served(Oversight& oversight, std::string name, openas::Actor actor, Position position, bool interface, std::optional<kernel::control::Level> level)
     : state_{std::make_unique<State>(oversight.desktop(), DesktopSubject{oversight.desktop(), &oversight}, InterfaceSubject{oversight.desktop()}, interface)} {
     auto&       state = *state_;
     auto&       desktop = state.desktop;
     const auto& books = oversight.books();
-    state.options = {.access = oversight.admits(actor, role), .actor = std::move(actor), .facts = books.facts, .changes = books.changes, .annotations = books.annotations, .claims = books.claims,
+    state.options = {.access = oversight.admits(actor, position, level), .actor = std::move(actor), .facts = books.facts, .changes = books.changes, .annotations = books.annotations, .claims = books.claims,
                      .clock = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); },
                      .presence = books.presence, .acts = books.acts, .approvals = books.approvals};
     kernel::EndpointOptions how{.name = std::move(name), .app = "odesk", .interface_name = "opendesk.desktop@0.1",

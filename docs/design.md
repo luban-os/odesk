@@ -20,20 +20,35 @@ The core imports no toolkit. It knows its display through openhal, its programs 
 
 ## Who may do what
 
-| Role | Unasked | Asked about |
-|---|---|---|
-| the person | everything | — |
-| `admin` | everything; may read what the person points at | — |
-| `ordinary` | what can be taken back | what cannot |
-| `owner` | reads; stops everybody | whatever it would change |
-| `observer` | reads | nothing: it is refused |
+There is one kind of agent; what sets one apart is what it was granted. Two positions there are: the **owner**, the end of responsibility, and the **admin**, who looks after the desktop from day to day.
 
+| | Unasked | Says what others may |
+|---|---|---|
+| owner: the person, or an agent that is named | everything | of everybody |
+| admin | everything; may read what the person points at | of everybody but the owner and itself |
+| any other agent | up to its level: `observe` reads, `edit` (the default) does what can be taken back, `open` does everything; and what it was granted | of nobody |
+
+- What an agent may is changed while the desktop runs, and holds at once: `desktop.level`, `desktop.grant` (one operation, a place, a time) and `desktop.take_back`. Grants are written as openas writes them.
+- What is beyond that the owner is asked about, or the admin in their stead; nobody answers their own question. A yes is for the request that was read, and for no other.
+- A program is asked in the agent's name and up to its level (`desktop.request`). What the program would not do unasked, the desktop asks about.
 - A question is drawn and heard by the core, over everything. Neither the interface nor a program can write, cover or press it, and one press stops every agent.
 - What the person points at is told to nobody who does not ask; who asks gives a reason, is put on record, and the person sees it.
 
-## The interface is plugins
+## The interface is plugins, changed as it runs
 
-The shell has places (`bar`, `ground`, `find`, `views`, `notices`, `heads`); plugins fill them with views written as data in TypeScript. A view is given facts and operations by name. The mechanism, its checks and the way agents' acts are shown are [workbench](https://github.com/meng-engine/workbench)'s, which Meng Studio uses too.
+The shell has places (`desk/bar`, `desk/ground`, `desk/find`, `desk/views`, `desk/notices`, `desk/heads`); plugins fill them with views written as data in TypeScript. A view is given facts and operations by name. Each plugin is an application by its own description (`<name>.app.xdef.ts`, [omui's `app@1`](https://github.com/meng-engine/omui/blob/main/docs/applications.md)) whose places are the desktop's (`places.desk`). The mechanism, its checks and the way agents' acts are shown are [workbench](https://github.com/meng-engine/workbench)'s, which Meng Studio uses too.
+
+- Every file of every plugin is a source an agent reads and edits (`desktop.request` without `window`: the subject `plugin`). An edit is put in at once, with what was open kept; what would not be shown is refused and nothing changes.
+- The interface shipped is never written over: a person's own set is kept apart with its history, follows what is shipped where nothing was changed, and goes back to it by one operation. An interface that ends three times within a minute is started as it is shipped.
+- A version of the desktop is its interface and how it stands together: light or dark, the workspaces, where each program's windows are. An agent tries another on a branch (`plugin.history.branch`, `.switch`) and comes back; an undo is of what was edited alone.
+- The bar, what finds and the notices are the person's way about: an agent that is not the admin is asked about first.
+- Questions, the word that stops every agent and the desktop's mark are the core's, and no part of any plugin.
+
+## Programs
+
+What can be started is known by name (`desktop.programs`): applications the person installed, and the programs of a folder, Meng Studio among them. One that is started (`desktop.start`) has a place of its own to come in at, once, which says who it is and on whose behalf it runs; the answer comes when it has come in.
+
+An application is one signed file (`omui app pack`). Installing it checks it and starts it once; the version before is kept, and `desktop.previous` puts it back. The person is asked before an agent installs or goes back.
 
 ## Motion
 

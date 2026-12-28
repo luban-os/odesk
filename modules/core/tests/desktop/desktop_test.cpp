@@ -31,6 +31,18 @@ bool sooner(auto is_so) {
     return false;
 }
 
+// A folder of a test's own, gone with it.
+struct Folder {
+    Folder() { std::filesystem::create_directories(path); }
+    Folder(const Folder&) = delete;
+    Folder& operator=(const Folder&) = delete;
+    ~Folder() {
+        std::error_code left;
+        std::filesystem::remove_all(path, left);
+    }
+    std::filesystem::path path = std::filesystem::temp_directory_path() / std::format("odesk-core-{}", std::chrono::steady_clock::now().time_since_epoch().count());
+};
+
 // A desktop in a window of displays in memory, with a person before it.
 struct Room {
     osal::Headless                  person;
@@ -158,10 +170,9 @@ public:
     bool drops(std::uint32_t number, double x, double y, const std::string& name, const std::string& what) {
         const auto s = at(number);
         if (!s) return false;
-        files_ = std::filesystem::temp_directory_path() / std::format("odesk-core-{}", std::chrono::steady_clock::now().time_since_epoch().count());
-        std::filesystem::create_directories(files_);
-        std::ofstream{files_ / name, std::ios::binary} << what;
-        return room_->person.drops(room_->own(), s->at.x + x, s->at.y + y, {files_ / name});
+        const auto file = files_.emplace().path / name;
+        std::ofstream{file, std::ios::binary} << what;
+        return room_->person.drops(room_->own(), s->at.x + x, s->at.y + y, {file});
     }
     // What a person sees of it: its part of the desktop's picture.
     std::optional<opensal::conformance::Sight> sees(std::uint32_t number) {
@@ -213,7 +224,7 @@ private:
     std::unique_ptr<link::Inbox>               inbox_;
     std::vector<std::shared_ptr<link::Shared>> made_;
     std::vector<link::Held>                    came_;
-    std::filesystem::path                      files_;
+    std::optional<Folder>                      files_;
 };
 static_assert(opensal::conformance::Harness<Desk>);
 
@@ -381,7 +392,12 @@ UTest Desktop__WorkspacesAndThePlane{"Desktop.WorkspacesAndThePlane", tag{"deskt
     window(desk, {.surface = 2, .title = "second", .width = 400, .height = 300});
     auto& d = *one->desktop;
     const auto first = desk.window(1)->id, second = desk.window(2)->id;
-    expect((desk.window(1)->at.x < desk.window(2)->at.x && !d.place(first, {0, 0, 100, 100}))) << "side by side, and arranged by the workspace";
+    const auto left = desk.window(1)->at, right = desk.window(2)->at;
+    expect(left.x < right.x) << "side by side";
+    expect(d.place(first, right) && desk.window(1)->at.x > desk.window(2)->at.x) << "where the workspace arranges them, one is put in the place nearest";
+    expect(desk.window(2)->focused && !desk.window(1)->focused) << "and the person types on where they typed";
+    expect(d.place(first, left) && desk.window(1)->at == left && desk.window(2)->at == right) << "and put back";
+    expect(d.fullscreen(first, true) && !d.place(first, right) && d.fullscreen(first, false)) << "one that takes the whole screen has no place";
     expect(d.move_to(second, 2) && desk.window(2)->workspace == 2 && !desk.window(2)->shown);
     expect(until<surface::State>(desk, [](const surface::State& s) { return s.surface == 2 && !(s.flags & is::seen); }).has_value()) << "one that is not seen is told";
     expect(d.focus(second) && d.facts().workspaces.size() == 2 && desk.window(2)->shown && !desk.window(1)->shown) << "to be typed to it is shown";
@@ -405,9 +421,9 @@ UTest Desktop__APointerIsWhereItIsAtAnyDensity{"Desktop.APointerIsWhereItIsAtAny
 
 UTest Desktop__AProgramComesInAtAPath{"Desktop.AProgramComesInAtAPath", tag{"desktop"}, [] {
     const auto one = room();
-    const auto folder = std::filesystem::temp_directory_path() / std::format("odesk-{}", std::chrono::steady_clock::now().time_since_epoch().count());
-    std::filesystem::create_directories(folder);
-    const auto path = folder / "agent";
+    const Folder own;
+    const auto   folder = own.path;
+    const auto   path   = folder / "agent";
     expect(!one->desktop->listen(folder / "none" / "agent", {}).has_value()) << "where there is no directory";
     const auto listens = one->desktop->listen(path, {.name = "a run", .actor = "agent:dev", .confined = {}});
     expect(fatal(listens.has_value())) << (listens ? "" : listens.error());
@@ -423,7 +439,6 @@ UTest Desktop__AProgramComesInAtAPath{"Desktop.AProgramComesInAtAPath", tag{"des
     // The name of one that ended without a word is no obstacle.
     std::ofstream{path} << "";
     expect(one->desktop->listen(path, {}).has_value());
-    std::filesystem::remove_all(folder);
 }};
 
 UTest Desktop__AnInterfaceLiesBeneathAndAboveTheWindows{"Desktop.AnInterfaceLiesBeneathAndAboveTheWindows", tag{"desktop"}, [] {
@@ -476,6 +491,8 @@ UTest Desktop__AnInterfaceLiesBeneathAndAboveTheWindows{"Desktop.AnInterfaceLies
         expect(typed_to());
         one->desktop->strikes(125, true), one->desktop->strikes(57, true), one->desktop->strikes(57, false), one->desktop->strikes(125, false);
         expect(!typed_to()) << "Super and the space bar say so";
+        const auto space = until<surface::Key>(shell, [](const surface::Key& k) { return k.symbol == ' ' && k.press == surface::Press::down; });
+        expect(space && (space->modifiers & opensal::mod::super) != 0) << "and the interface is told the chord, not the space bar alone";
         presses(200, 300, notes, 1);
         expect(typed_to()) << "and a press on a window says otherwise";
         // What it keeps of the screen no window is arranged in.

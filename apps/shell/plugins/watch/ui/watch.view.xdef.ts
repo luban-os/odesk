@@ -57,7 +57,7 @@ export default defineView({
                       id: at("who.words"),
                       props: { grow: 1, min_width: 0, gap: 2 },
                       children: [
-                        { type: "row", id: at("who.head"), props: { gap: 8, align: "center" }, children: [words("who.name", { expr: "who.name" }, { style: "label", color: "text" }), words("who.role", { expr: "tr('watch.' + who.role)" }, { grow: 1, min_width: 0 }), words("who.when", { expr: "who.when" }, { style: "figures" })] },
+                        { type: "row", id: at("who.head"), props: { gap: 8, align: "center" }, children: [words("who.name", { expr: "who.name" }, { style: "label", color: "text" }), words("who.role", { expr: "who.position == '' ? '' : tr('watch.' + who.position)" }, { grow: 1, min_width: 0 }), words("who.when", { expr: "who.when" }, { style: "figures" })] },
                         words("who.last", { expr: "who.last == '' ? tr('watch.yet') : who.last" }, { color: { expr: "who.done ? 'text' : 'danger'" }, wrap: true, max_lines: 2 }),
                         { if: "who.windows > 0", then: [words("who.windows", { expr: "tr('watch.windows', {'count': who.windows})" })] },
                       ],

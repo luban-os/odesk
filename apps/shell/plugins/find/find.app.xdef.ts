@@ -1,0 +1,51 @@
+// find: one field for everything: a window by its name, a program's, and all the desktop can do, asked for its arguments
+// where it has some. Super and the space bar open it, as the field in the bar does.
+import { defineApp } from "omui/define";
+
+export default defineApp({
+  name: "find",
+  summary: "One field for windows, programs and everything the desktop can do",
+  version: "0.1.0",
+  places: { desk: { find: [{ id: "find", view: "ui/find.view.xdef.ts" }] } },
+  messages: {
+    en: {
+      label: "Find",
+      placeholder: "A window, or what to do",
+      start: "Start {$program}",
+      whole: "“{$window}” on the whole screen",
+      away: "Put “{$window}” away",
+      close: "Close “{$window}”",
+      workspace: "Workspace {$number}",
+      everything: "Everything on the plane",
+      dark: "Dark",
+      light: "Light",
+      watch: "Who works here, and what they did",
+      replay: "Go back in time",
+      stop: "Stop the agents",
+      go_on: "Let the agents go on",
+      remark: "Tell the agents something about “{$window}”",
+      "remark.desktop": "Tell the agents something",
+      "remark.text": "what they are to know",
+    },
+    "zh-Hans": {
+      label: "查找",
+      placeholder: "一个窗口，或要做的事",
+      start: "启动「{$program}」",
+      whole: "「{$window}」占满屏幕",
+      away: "收起「{$window}」",
+      close: "关闭「{$window}」",
+      workspace: "工作区 {$number}",
+      everything: "平面上的一切",
+      dark: "深色",
+      light: "浅色",
+      watch: "谁在工作，做了什么",
+      replay: "回看过去",
+      stop: "停止 Agent",
+      go_on: "让 Agent 继续",
+      remark: "就「{$window}」给 Agent 留言",
+      "remark.desktop": "给 Agent 留言",
+      "remark.text": "要让它们知道的事",
+    },
+  },
+  effects: ["read"],
+});

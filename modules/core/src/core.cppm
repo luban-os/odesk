@@ -24,7 +24,7 @@ struct Run {
     std::string name;                                 // of the program or of its run
     std::string actor;                                // on whose behalf, as openas writes one; empty: the person at the desktop
     std::string confined;                             // the name of where it runs, for one that is held to opensal §5.3
-    std::string role;                                 // what that one is to this desktop ("admin"), where whoever starts it says
+    std::string position;                                 // what that one is to this desktop ("admin"), where whoever starts it says
     // It is the desktop's own interface: of its windows the one titled `ground` lies beneath every program's, and the one
     // titled `over` above them, both as large as the screen; where they are clear, what lies beneath is seen and pointed at.
     bool        shell { false };
@@ -169,6 +169,8 @@ public:
     // One who reads what a program means is brought to it: their end of a conversation with it by the protocol it speaks. It is
     // told who they are and the most they may do there; what is said passes by nobody else.
     std::expected<std::shared_ptr<osal::link::End>, std::string> read(std::uint64_t run, std::string who, opensal::surface::May most);
+    // The program that draws the desktop's interface (`Run::shell`), to be read like any other; none: there is none now.
+    std::optional<std::uint64_t> interface() const;
 
     // What has come is taken, and what is other is drawn; waits for it, at most so long. False when its display is gone or a
     // person closed it.

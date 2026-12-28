@@ -4,7 +4,7 @@
 # luban:xdesk. This root is the tests of the packages (tests/unit) and builds nothing itself.
 [workspace]
 members = ["modules/openwx", "modules/base", "modules/layout", "modules/compositor", "modules/window", "modules/opensal-wlr",
-           "modules/cursor", "modules/cursor/tool", "modules/tray", "modules/core", "modules/agent", "modules/letters", "modules/client", "apps/xdesk", "apps/odesk", "apps/shell"]
+           "modules/cursor", "modules/cursor/tool", "modules/tray", "modules/core", "modules/agent", "modules/letters", "modules/client", "modules/programs", "apps/xdesk", "apps/odesk", "apps/shell"]
 
 # One of each for the whole graph, a build's as a test's.
 [workspace.dependencies]
@@ -29,7 +29,7 @@ programs = "directory"
 discover = ["tests/**/*.cpp"]
 
 [dev-dependencies]
-mcpplibs.mtest = "0.11.6"
+mcpplibs.mtest = "0.11.7"
 nlohmann.json  = "3.12.0"
 openwx         = { path = "modules/openwx" }
 xdesk-base     = { path = "modules/base" }

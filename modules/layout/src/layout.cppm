@@ -1,4 +1,4 @@
-// xdesk.layout: where windows go -- pure logic, no drawing and no Wayland,
+// xdesk.layout: where windows go -- pure logic, no drawing and no window system,
 // so any compositor can use it and a test can check every arrangement.
 //
 // The desktop is one WuXian (openwx, design 2026-10-20 WuXian §3): an
