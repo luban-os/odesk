@@ -68,8 +68,8 @@ jobs:
         run: |
           # Two builds: odesk's letters leave HarfBuzz's FreeType out, which xdesk's compositor draws with, and one
           # build has one HarfBuzz.
-          mcpp build --workspace --exclude odesk.letters --exclude odesk.program
-          mcpp build -p odesk.program
+          mcpp build --workspace --exclude odesk.letters --exclude odesk.program --exclude odesk.shell
+          mcpp build -p odesk.program -p odesk.shell
 
       # Every case (mtest's set `full`), as one group per job: a job's gate judges the ledgers whose
       # hosts it is (requirements on Linux, windows.txt on Windows) and notes the others.
@@ -79,9 +79,9 @@ jobs:
             --report-json target/mtest/report.json --md target/mtest/report.md
 
       # The desktop's own packages keep their tests beside them: the core upon a display in the test's own process, held
-      # to opensal's checks; the agent's operations; the letters.
+      # to opensal's checks; the agent's operations; the letters; the interface without a screen.
       - name: Test the desktop's packages
-        run: mcpp test -p odesk.core -p odesk.agent -p odesk.letters
+        run: mcpp test -p odesk.core -p odesk.agent -p odesk.letters -p odesk.shell
 
       - name: Gate (failures and requirements)
         run: mtest gate --set full --group "$GITHUB_RUN_ID-$RUNNER_OS-$RUNNER_ARCH"

@@ -1,0 +1,187 @@
+// odesk.shell: the interface over a desktop that is a stand-in — it is told facts and asked nothing it does not answer —,
+// drawn without a screen: what a person sees is the facts, what they press is an operation, and what is under way moves.
+import std;
+import mcpplibs.mtest;
+import mlibs.i18n;
+import mlibs.i18n.cldr;
+import omui.core;
+import omui.host.headless;
+import omui.view;
+import odesk.shell;
+import workbench;
+import workbench.cts;
+
+using namespace mcpplibs::mtest;
+using namespace odesk::shell;
+using omui::Value;
+
+namespace {
+
+// This package's plugins, from its own directory or from the workspace's.
+std::filesystem::path plugins() { return std::filesystem::is_directory("plugins") ? "plugins" : "apps/shell/plugins"; }
+
+// A desktop that keeps what it was asked, and answers as told.
+struct StandIn final : Desk {
+    std::vector<std::string>                            asked;
+    std::map<std::string, std::string, std::less<>>     answers;    // by what a request begins with
+    std::vector<std::pair<std::uint64_t, std::vector<Drawn>>> presented;
+    void ask(std::string line, std::function<void(const Answer&)> then) override {
+        asked.push_back(line);
+        if (!then) return;
+        for (const auto& [begins, data] : answers)
+            if (line.contains(begins)) return then({.done = true, .data = omui::parse_json(data).value_or(Value{}), .error = {}});
+        then({.done = true, .data = {}, .error = {}});
+    }
+    void present(std::uint64_t version, std::vector<Drawn> windows) override { presented.emplace_back(version, std::move(windows)); }
+    std::size_t times(std::string_view of) const { return static_cast<std::size_t>(std::ranges::count_if(asked, [&](const auto& line) { return line.contains(of); })); }
+};
+
+std::string window(int number, std::string_view title, std::string_view at, bool focused = false, bool held = false) {
+    return std::format(R"({{"window":{},"title":"{}","program":"notes","run":1,"workspace":1,"at":{},"as":"placed","shown":true,"focused":{},"held":{}}})", number, title, at, focused, held);
+}
+// As `desktop.state` answers it.
+Facts facts(std::uint64_t version, std::string_view windows, std::uint64_t log = 0, std::string_view view = "workspace") {
+    auto value = omui::parse_json(std::format(R"({{"version":{},"view":"{}","screen":[800,600],"camera":[0,0,1],"current":1,"front":{{"window":1,"title":"A letter","program":"notes"}},"trusted":[0,0,120,36],"stopped":false,
+        "waiting":0,"log":{},"workspaces":[{{"workspace":1,"name":"","rule":"tile","windows":1,"at":[0,0,800,600],"current":true}},{{"workspace":2,"name":"Letters","rule":"tile","windows":0,"at":[0,0,800,600],"current":false}}],
+        "windows":[{}],"programs":[{{"run":1,"name":"notes","actor":"","confined":""}}],"places":[{{"name":"person","path":"","actor":"","role":""}},{{"name":"ada","path":"","actor":"agent:ada","role":"ordinary"}}]}})", version, view, log, windows));
+    expect(fatal(value.has_value()));
+    auto out = facts_of(*std::move(value));
+    expect(fatal(out.has_value()));
+    return *std::move(out);
+}
+
+struct Table {
+    std::int64_t   clock { 36000 };                   // ten o'clock
+    omui::Headless ground, over;
+    StandIn        desk;
+    Interface      interface;
+
+    explicit Table(std::vector<std::filesystem::path> given = {plugins()})
+        : ground{{.size = {800, 600}, .background = omui::Color::transparent()}}, over{{.size = {800, 600}, .background = omui::Color::transparent()}},
+          interface{ground.runtime(), over.runtime(), {.plugins = std::move(given), .clock = [this] { return clock; }, .local = [](std::int64_t at) { return at; }}} {
+        interface.meets(desk);
+        interface.told(facts(1, window(1, "A letter", "[0,36,800,564]", true)));
+        over.settle(omui::seconds(1));
+    }
+    // A person's verb, as a view's press asks it.
+    bool does(std::string_view verb, Value args = {}) {
+        const bool done = over.runtime().verbs().invoke(verb, {.args = std::move(args)}).exit_code().value_or(1) == 0;
+        over.settle(omui::seconds(1));
+        return done;
+    }
+    bool shows(std::string_view text) {
+        return std::ranges::any_of(over.tree().snapshot().nodes, [&](const auto& node) { return node.name.contains(text) || node.value.as_string().contains(text); });
+    }
+};
+
+}  // namespace
+
+UTest Shell__TheBarIsTheFacts{"Shell.TheBarIsTheFacts", tag{"shell"}, [] {
+    Table table;
+    expect(table.interface.troubles().empty()) << (table.interface.troubles().empty() ? "" : table.interface.troubles().front());
+    expect(table.desk.times(R"("op":"interface.room")") == 1 && table.desk.times(R"("op":"interface.style")") == 1);
+    expect(table.over.text("bar.time") == "10:00") << table.over.text("bar.time");
+    expect(table.over.text("bar.front.title") == "A letter");
+    const auto strip = table.over.bounds("bar.strip");
+    expect(strip.x == 0 && strip.width == 800 && strip.height == 36) << strip.width;
+    expect(table.over.bounds("bar.overview").x >= 120) << "it leaves what the desktop keeps for itself";
+    // Where nothing is drawn, what lies beneath is seen.
+    const auto& pixels = table.over.pixels();
+    expect(pixels.at(400, 300).a == 0 && pixels.at(400, 2).a == 255);
+    // A press is the operation an agent would ask.
+    table.over.click("bar.overview");
+    expect(table.desk.times(R"("op":"desktop.overview")") == 1);
+}};
+
+UTest Shell__WindowsGoTheirWay{"Shell.WindowsGoTheirWay", tag{"shell"}, [] {
+    Ways ways;
+    ways.told(facts(1, window(1, "A", "[0,36,400,300]")), 0);
+    expect(!ways.at(0).empty() && ways.at(0).front().opacity < 0.05) << "it comes";
+    expect(ways.at(1).empty() && !ways.moving(1)) << "and is there";
+    ways.told(facts(2, window(1, "A", "[400,36,400,300]")), 1);
+    double last = 0;
+    for (double at = 1; at < 1.6; at += 1.0 / 60) {
+        const auto drawn = ways.at(at);
+        const double now = drawn.empty() ? 400 : drawn.front().at.x;
+        expect(now >= last - 1e-6 && now <= 400 + 1e-6) << now;
+        last = now;
+    }
+    expect(last == 400 && ways.at(1.6).empty());
+    // Turned round on its way it goes on from where it is, and what a hand holds goes with it.
+    ways.told(facts(3, window(1, "A", "[0,36,400,300]")), 2);
+    const auto midway = ways.at(2.1).front().at.x;
+    ways.told(facts(4, window(1, "A", "[400,36,400,300]")), 2.1);
+    expect(std::abs(ways.at(2.1).front().at.x - midway) < 1);
+    ways.told(facts(5, window(1, "A", "[100,36,400,300]", false, true)), 2.2);
+    expect(ways.at(2.2).empty());
+    ways.less_motion(true);
+    ways.told(facts(6, window(1, "A", "[300,36,400,300]")), 3);
+    expect(ways.at(3).empty()) << "for one who wants none there is no motion";
+}};
+
+UTest Shell__WhoWorksHereAndWhatTheyDid{"Shell.WhoWorksHereAndWhatTheyDid", tag{"shell"}, [] {
+    Table table;
+    table.desk.answers["desktop.log"] = R"({"last":7,"log":[{"number":7,"actor":"agent:ada","name":"ada","words":"Bring the window “A letter” to the front","outcome":"done","done":true,"text":"","window":1,"at":35990}]})";
+    table.interface.told(facts(2, window(1, "A letter", "[0,36,800,564]", true), 7));
+    expect(table.desk.times("desktop.log") == 1);
+    table.over.settle(omui::seconds(1));
+    const auto agents = table.over.bounds("bar.agents");
+    expect(table.over.click("bar.agents")) << std::format("{} {} {} {}", agents.x, agents.y, agents.width, agents.height);
+    table.over.settle(omui::seconds(1));
+    expect(table.desk.times(R"("op":"interface.type","on":true)") == 1) << "what is open is typed to";
+    expect(table.shows("Bring the window “A letter” to the front") && table.shows("ada"));
+    // What an agent does while a person looks is seen: its pointer comes to the window.
+    table.desk.answers["desktop.log"] = R"({"last":8,"log":[{"number":8,"actor":"agent:ada","name":"ada","operation":"desktop.focus","words":"Bring the window “A letter” to the front","outcome":"done","done":true,"text":"","window":1,"at":36001}]})";
+    table.interface.told(facts(3, window(1, "A letter", "[0,36,800,564]", true), 8));
+    const auto before = std::vector(table.over.pixels().pixels().begin(), table.over.pixels().pixels().end());
+    table.over.advance(omui::seconds(0.5));
+    std::size_t other = 0;
+    const auto  after = table.over.pixels().pixels();
+    for (std::size_t n = 800 * 60; n < after.size(); ++n)
+        if (n % 800 < 460) other += !(after[n] == before[n]);
+    expect(other > 40) << other;
+    expect(table.over.click("watch.close"));
+    table.over.settle(omui::seconds(1));
+    expect(!table.over.find("watch.panel").valid());
+    expect(table.desk.times(R"("on":false)") == 1) << table.desk.asked.back();
+}};
+
+UTest Shell__TheDesktopAsItWas{"Shell.TheDesktopAsItWas", tag{"shell"}, [] {
+    Table table;
+    table.desk.answers[R"("op":"desktop.past"})"] = R"({"moments":[{"version":1,"at":35990,"log":0},{"version":2,"at":35995,"log":0},{"version":3,"at":36000,"log":0}]})";
+    table.desk.answers[R"("op":"desktop.past","version":3)"] = std::format(R"({{"screen":[800,600],"windows":[{}]}})", window(1, "Third", "[0,36,400,564]", true));
+    table.desk.answers[R"("op":"desktop.past","version":1)"] = std::format(R"({{"screen":[800,600],"windows":[{}]}})", window(1, "First", "[400,36,400,564]", true));
+    expect(table.does("interface.open", Value{}.set("view", std::string("replay"))));
+    table.over.settle(omui::seconds(1));
+    expect(table.shows("Third") && table.over.text("replay.when") == "10:00:00") << table.over.text("replay.when");
+    expect(table.does("interface.moment", Value{}.set("to", 0)));
+    table.over.settle(omui::seconds(1));
+    expect(table.shows("First") && !table.shows("Third") && table.over.text("replay.when") == "09:59:50");
+    // Played, it comes to the last and stops there.
+    expect(table.does("interface.play", Value{}));
+    table.over.advance(omui::seconds(4));
+    expect(table.shows("Third")) << table.over.text("replay.when");
+}};
+
+UTest Shell__OneThatIsWrongIsOneAlone{"Shell.OneThatIsWrongIsOneAlone", tag{"shell"}, [] {
+    const auto folder = std::filesystem::temp_directory_path() / "odesk-shell-plugins";
+    std::filesystem::remove_all(folder);
+    std::filesystem::copy(plugins(), folder, std::filesystem::copy_options::recursive);
+    std::filesystem::create_directories(folder / "wrong" / "ui");
+    std::ofstream{folder / "wrong" / "wrong.plugin.xdef.ts"} << R"(import { definePlugin } from "workbench/define";
+export default definePlugin({ name: "wrong", summary: "Its view does not read", version: "0.1.0", role: "view", tier: "script", base: "desk@1", contributes: { views: [{ id: "wrong", view: "ui/wrong.view.xdef.ts" }] }, effects: ["read"] });)";
+    std::ofstream{folder / "wrong" / "ui" / "wrong.view.xdef.ts"} << "export default 1 +;";
+    Table table{{folder}};
+    expect(!table.interface.troubles().empty() && std::ranges::all_of(table.interface.troubles(), [](const auto& what) { return what.contains("wrong"); })) << (table.interface.troubles().empty() ? "" : table.interface.troubles().back());
+    expect(table.over.text("bar.time") == "10:00") << "the others stand";
+    std::filesystem::remove_all(folder);
+}};
+
+// Each plugin by the suite that every program's plugins are held to, in a room that gives what this one gives.
+static const bool held = [] {
+    know_components();
+    const workbench::cts::Given given{.signals = {"state", "time", "open", "room", "then"}, .models = {"windows", "workspaces", "programs", "agents", "log", "past", "notices"}, .places = {}};
+    for (const auto name : {"bar", "find", "watch", "replay", "notices"})
+        workbench::cts::declare({.directory = plugins() / name, .provided = {}, .room = {.options = [] { return workbench::HostOptions{.product = "odesk", .gives = {std::string(workbench::workbench_interface), "desk@1"}}; }, .beside = {}, .files = {}, .given = given}});
+    return true;
+}();

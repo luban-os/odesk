@@ -132,10 +132,12 @@ Panel strip(const Trusted& says, const Look& look) {
     const auto    high = of(look.strip), letters = of(12), inset = of(10), mark = of(8), gap = of(6);
     const auto    word = look.writes(says.stopped ? look.phrases.goes_on : look.phrases.stops, letters, colours.ink);
     const auto    count = says.questions.empty() ? Written{} : look.writes(std::format("{}", says.questions.size()), letters, colours.paper);
-    const auto    pill = says.questions.empty() ? 0 : std::max(count.width + of(10), of(18));
+    // The place of the count is kept when nothing waits: the strip is as wide as before when a question comes, and does not
+    // cover what the interface has beside it.
+    const auto    pill = std::max(count.width + of(10), of(18));
     const auto    note = says.note.empty() ? Written{} : look.writes(says.note, letters, colours.quiet);
     const auto    noted = note.width ? gap * 2 + note.width : 0;
-    const auto    wide = inset + mark + gap + word.width + noted + (pill ? gap * 2 + pill : 0) + inset;
+    const auto    wide = inset + mark + gap + word.width + noted + gap * 2 + pill + inset;
     Sheet         sheet{wide, high};
     sheet.fill({0, 0, wide, high}, 0, colours.paper);
     // A square stops, a ring that is open goes on; told apart by their words too.
@@ -143,7 +145,7 @@ Panel strip(const Trusted& says, const Look& look) {
     says.stopped ? sheet.fill(sign, mark / 2.0, colours.good) : sheet.fill(sign, look.scale * 1.5, colours.warns);
     sheet.write(word, inset + mark + gap, (high - word.height) / 2);
     if (noted) sheet.write(note, inset + mark + gap + word.width + gap * 2, (high - note.height) / 2);
-    if (pill) {
+    if (!says.questions.empty()) {
         const Place at{wide - inset - pill, (high - of(18)) / 2, pill, of(18)};
         sheet.fill(at, at.height / 2.0, colours.warns);
         sheet.write(count, at.x + (pill - count.width) / 2, (high - count.height) / 2);

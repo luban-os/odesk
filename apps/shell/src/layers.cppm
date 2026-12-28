@@ -6,8 +6,12 @@
 //             time         {hours, minutes, text}
 //             open         the name of the view that is open ("" none)
 //             room         {start, end}: what is taken at the bar's ends
-//   lists     windows, workspaces, programs, notices
-//   verbs     every operation of the desktop's catalog, by its name; `interface.open` {view}, `interface.close`
+//             then         a moment that was, while `interface.moment` looks at one: {index, count, text, words, name, plays}
+//   lists     windows, workspaces, programs; agents, those a place is kept for, each with what it did last; log, what was
+//             done, the latest first; past, the windows as they were at that moment, their places in hundredths of the
+//             screen; notices
+//   verbs     every operation of the desktop's catalog, by its name; `interface.open` {view}, `interface.close`,
+//             `interface.moment` {to}: the first is 0; `interface.play`: from the moment looked at to the last, or stop
 export module odesk.shell:layers;
 
 import std;
@@ -21,9 +25,13 @@ export namespace odesk::shell {
 struct Options {
     std::vector<std::filesystem::path> plugins;       // directories of them, each found and enabled
     double                             bar { 36 };    // how high the bar is, logical pixels
-    // The time of day, for who shows it; as the system has it.
-    std::function<std::chrono::local_seconds()> clock;
+    // What time it is, seconds since 1970, and how far this place's is from it; as the system has them.
+    std::function<std::int64_t()> clock;
+    std::function<std::int64_t(std::int64_t at)> local;
 };
+
+// The components a plugin's view may name are known from here on: omui's, and the field that finds (`catalog_palette`).
+void know_components();
 
 class Interface {
 public:

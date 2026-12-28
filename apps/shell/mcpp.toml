@@ -1,0 +1,44 @@
+# odesk-shell: the desktop's interface, a program like any other: it draws beneath the windows and above them with omui, and
+# what stands there is plugins'. It knows the desktop by its conversation alone (odesk.client).
+[package]
+namespace   = "odesk"
+name        = "shell"
+version     = "0.1.0"
+description = "A desktop's interface: two layers of plugins' views, the windows on their way, nothing a person sees that an agent cannot ask"
+license     = "Apache-2.0"
+
+[targets.odesk-shell]
+kind = "bin"
+main = "src/main.cpp"
+
+[build]
+sources = ["src/*.cppm", "src/*.cpp"]
+
+[dependencies]
+odesk.client      = { path = "../../modules/client" }
+"meng.agent"      = { git = "https://github.com/meng-engine/magent", rev = "fc4beaa7320455708790226341f14af848b422e3" }
+meng.agent.control = { git = "https://github.com/meng-engine/magent", rev = "fc4beaa7320455708790226341f14af848b422e3" }
+workbench.view    = { git = "https://github.com/meng-engine/workbench", rev = "82a632a37153c1cada001bc574ecd35f69774f26" }  # and `workbench`, which it is upon
+omui.core         = { git = "https://github.com/meng-engine/omui", rev = "d4554344a361be20450ca0f7301f15268b46c680", default-features = false, features = ["view"] }
+omui.ui.base      = { git = "https://github.com/meng-engine/omui", rev = "d4554344a361be20450ca0f7301f15268b46c680", features = ["palette"] }  # and what finds a catalog's operations
+omui.viewdoc      = { git = "https://github.com/meng-engine/omui", rev = "d4554344a361be20450ca0f7301f15268b46c680" }
+omui.theme        = { git = "https://github.com/meng-engine/omui", rev = "d4554344a361be20450ca0f7301f15268b46c680" }
+omui.host.desktop = { git = "https://github.com/meng-engine/omui", rev = "d4554344a361be20450ca0f7301f15268b46c680" }
+omui.host.opensal = { git = "https://github.com/meng-engine/omui", rev = "d4554344a361be20450ca0f7301f15268b46c680" }
+sunrisepeak.hanim = { git = "https://github.com/Sunrisepeak/hanim", rev = "bbf7e99742503d58f1650ef1dbb2331f3310cf51", default-features = false }
+mlibs.text.harfbuzz = { git = "https://github.com/meng-engine/mlibs", rev = "be0aa312b283c04688712839196469b274e3573e" }
+"mlibs.i18n"      = { git = "https://github.com/meng-engine/mlibs", rev = "be0aa312b283c04688712839196469b274e3573e" }
+mlibs.i18n.cldr   = { git = "https://github.com/meng-engine/mlibs", rev = "be0aa312b283c04688712839196469b274e3573e" }
+mlibs.layout      = { git = "https://github.com/meng-engine/mlibs", rev = "be0aa312b283c04688712839196469b274e3573e" }
+mlibs.utils       = { git = "https://github.com/meng-engine/mlibs", rev = "be0aa312b283c04688712839196469b274e3573e" }
+openlifa.openas   = "0.2.8"
+mcpplibs.os       = "0.4.24"
+mcpplibs.cmdline  = "0.7.0"
+
+[test]
+programs = "directory"
+
+[dev-dependencies]
+mcpplibs.mtest     = "0.11.7"
+omui.host.headless = { git = "https://github.com/meng-engine/omui", rev = "d4554344a361be20450ca0f7301f15268b46c680" }
+workbench.cts      = { git = "https://github.com/meng-engine/workbench", rev = "82a632a37153c1cada001bc574ecd35f69774f26" }

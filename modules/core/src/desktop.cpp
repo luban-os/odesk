@@ -739,6 +739,7 @@ struct Desktop::State {
     std::int32_t                          person_x { 0 }, person_y { 0 };  // where a person's own device put the pointer last
     static Rect rect_of(const trusted::Panel& panel) { return {panel.at.x, panel.at.y, panel.at.width, panel.at.height}; }
     bool                                  dark_ { false };
+    Looks looks() const { return {.dark = dark_ ? openhal::display::Known::yes : openhal::display::Known::no}; }
     void tells_again() {
         const trusted::Look look{.dark = dark_, .phrases = options.phrases, .writes = write_, .scale = scale(), .strip = kept.top > 0 ? kept.top : 30};
         const auto was = rect_of(strip);
@@ -1333,6 +1334,7 @@ std::uint64_t Desktop::admit(std::shared_ptr<osal::link::End> program, Run run) 
     made->number = number, made->run = std::move(run), made->end = program;
     if (state.keyboard_layout) State::tell(*made, *state.keyboard_layout);
     State::tell(*made, input::Capabilities{.device = kKeyboard, .kinds = input::kind::keyboard});
+    State::tell(*made, state.looks());
     if (state.clipboard) State::tell(*made, state.offer_of(*state.clipboard));
     auto& kept = *(state.programs[number] = std::move(made));
     kept.serves = std::jthread([&state, number, program = std::move(program), manner = osal::Manner{.confined = kept.run.confined, .parts = {}}]() mutable {
@@ -1477,7 +1479,11 @@ bool Desktop::look(const layout::Camera& camera) {
     return state_->does([&] { return state_->plane.look(camera), true; });
 }
 bool Desktop::dark(bool on) {
-    return state_->does([&] { return std::exchange(state_->dark_, on) != on && (state_->tells_again(), true); });
+    return state_->does([&] {
+        if (std::exchange(state_->dark_, on) == on) return false;
+        for (auto& [number, p] : state_->programs) State::tell(*p, state_->looks());    // each draws itself so
+        return state_->tells_again(), true;
+    });
 }
 bool Desktop::rename(int workspace, std::string name) {
     return state_->does([&] { return state_->plane.workspace_info(workspace) && (state_->plane.rename(workspace, std::move(name)), true); });
