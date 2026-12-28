@@ -1,0 +1,129 @@
+// odesk.core: a desktop without a face. Several programs show their windows upon one plane; each is served by osal's rules
+// (osal.server), to which this is one more `Stage`: the answer to "where does this window lie". What the plane does is
+// xdesk.layout's. Here is what is between the two: who is typed to and pointed at, what each program is told, the plain picture,
+// and the facts of it all, which are whole without a picture.
+//
+//     auto desktop = odesk::Desktop::upon(osal::provided(), {.title = "odesk"});
+//     (*desktop)->admit(connection, {.name = "notes", .actor = "agent:dev"});
+//     while ((*desktop)->turn(std::chrono::seconds{1})) {}
+//
+// Every call may come from any thread.
+export module odesk.core;
+
+import std;
+export import osal.server;
+export import xdesk.layout;
+
+export namespace odesk {
+
+namespace layout = xdesk::layout;
+using WindowId = layout::Id;
+
+// Who a program is, as whoever started it says; nothing here is a program's own word.
+struct Run {
+    std::string name;                                 // of the program or of its run
+    std::string actor;                                // on whose behalf, as openas writes one; empty: the person at the desktop
+    std::string confined;                             // the name of where it runs, for one that is held to opensal §5.3
+};
+
+// What there is, as anybody may ask it: a person's picture is drawn from the same.
+struct Facts {
+    // One that a program draws upon: the window itself, a dialog of it, a menu, a list, a tip.
+    struct Surface {
+        std::uint32_t surface { 0 };                  // by the program's own number
+        std::string   as, title;
+        layout::Rect  at;                             // upon the screen, without a title
+        bool          typed_to { false };
+    };
+    struct Window {
+        WindowId      id { 0 };
+        std::uint64_t run { 0 };                      // the number `admit` answered
+        std::string   title;
+        int           workspace { 0 };                // 0: free on the plane
+        layout::Rect  at;                             // upon the screen, its title with it, in logical pixels
+        std::uint32_t width { 0 }, height { 0 };      // of what the program draws, logical
+        bool          shown { false }, focused { false }, floating { false }, maximized { false }, fullscreen { false }, put_away { false };
+        std::uint64_t frames { 0 };                   // that a person could see
+        std::vector<Surface> surfaces;                // the window's own first
+    };
+    struct Workspace {
+        int          id { 0 };
+        std::string  name, rule;
+        layout::Rect at;                              // on the plane
+        std::size_t  windows { 0 };
+        bool         current { false };
+    };
+    struct Program {
+        std::uint64_t run { 0 };
+        std::string   name, actor, confined;
+    };
+    std::uint64_t          version { 0 };             // another whenever anything here is
+    std::string            view;                      // "workspace" or "wuxian"
+    layout::Camera         camera;
+    std::vector<Workspace> workspaces;
+    std::vector<Window>    windows;
+    std::vector<Program>   programs;
+};
+
+// A picture of the text, as wide as it needs and `height` pixels high, or none: what draws the names of windows.
+struct Written {
+    std::vector<std::uint32_t> pixels;                // blue, green, red, opacity, multiplied
+    std::int32_t               width { 0 }, height { 0 };
+};
+using Writes = std::function<Written(std::string_view text, std::int32_t height, std::uint32_t colour)>;
+
+class Desktop {
+public:
+    struct Options {
+        std::string     title { "odesk" };            // where it is itself a window
+        std::uint32_t   width { 1280 }, height { 800 };
+        layout::Options layout;
+        Writes          writes;                       // none: small Latin letters
+    };
+    // Upon a display that is asked for, where the system beneath has windows, and otherwise upon the first it has to be taken.
+    static std::expected<std::unique_ptr<Desktop>, std::string> upon(const osal::Raise& display, Options options);
+    ~Desktop();
+    Desktop(const Desktop&) = delete;
+    Desktop& operator=(const Desktop&) = delete;
+
+    // A program at the other end is served until one of the two is gone. Its number, never given again.
+    std::uint64_t admit(std::shared_ptr<osal::link::End> program, Run run);
+    // Its windows go, and it is told that nothing serves it.
+    bool dismiss(std::uint64_t run);
+
+    // What has come is taken, and what is other is drawn; waits for it, at most so long. False when its display is gone or a
+    // person closed it.
+    bool turn(std::chrono::nanoseconds most);
+    // Whoever waits in `turn` is let go.
+    void wake();
+
+    Facts         facts() const;
+    std::uint64_t version() const;
+
+    // What can be asked of it; false where there is no such window, or it would change nothing.
+    bool focus(WindowId window);
+    bool close(WindowId window);                      // the program is asked; it may stay
+    bool put_away(WindowId window, bool away);
+    bool move_to(WindowId window, int workspace);     // 0: onto the plane
+    bool place(WindowId window, const layout::Rect& at);    // its title with it; false for one that a workspace arranges
+    bool maximize(WindowId window, bool on);
+    bool fullscreen(WindowId window, bool on);
+    bool show(int workspace);                         // made, where there is none of this number
+    bool step_back(bool wuxian);                      // the whole plane, or one workspace
+    bool show_all();                                  // the whole plane, as far off as everything upon it needs
+    bool look(const layout::Camera& camera);
+    bool rename(int workspace, std::string name);
+    bool rule(int workspace, layout::Rule rule);
+
+    // A person's hand upon it, by a program: a check, or one that uses the desktop as a person does. Logical pixels.
+    void points(double x, double y);
+    void presses(std::uint32_t button, bool down);
+    void strikes(std::uint32_t code, bool down);
+
+private:
+    struct State;
+    explicit Desktop(std::unique_ptr<State> state);
+    std::unique_ptr<State> state_;
+};
+
+}  // namespace odesk

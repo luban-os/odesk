@@ -1,0 +1,24 @@
+# odesk.core
+
+The desktop without a face: several programs upon one plane. Each program is served by osal's rules (`osal.server`), to which the desktop is one more provider of displays; where windows lie is decided by [`xdesk.layout`](../layout).
+
+```cpp
+import odesk.core;
+
+auto desktop = odesk::Desktop::upon(osal::provided(), {.title = "odesk"});
+(*desktop)->admit(connection, {.name = "notes", .actor = "agent:dev"});
+while ((*desktop)->turn(std::chrono::seconds{1})) {}
+```
+
+| Module | |
+|---|---|
+| `odesk.core` | `Desktop`: programs admitted and dismissed; focus, keys, pointer and touch; one clipboard; the facts of the desktop with a version; the operations a person and an agent have alike |
+| `odesk.picture` | The plain picture: colours and pictures put together, drawn again only where something changed |
+
+- **Beneath**: a display asked for, where the system has windows (the desktop is then a window), or the first one taken.
+- **A program is not trusted**: its pictures are read into memory of the desktop's own; one that shortens its file, or says what does not fit, ends itself and nobody else.
+- **Facts are whole without a picture**: `facts()` names every program, workspace, window, dialog and menu, with its place; `version()` changes whenever they do.
+- **Threads**: a program is served on a thread of its own; every call may come from any thread; `turn` takes what has come from beneath and draws.
+- **Not here**: letters beyond small Latin ones (`Options::writes` gives them), a finer picture, who may do what. They are the program's that shows the desktop.
+
+Tests (`mcpp test`): opensal's conformance suite against the desktop, at several densities, and what lies between several programs.

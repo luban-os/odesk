@@ -1,0 +1,1257 @@
+module odesk.core;
+
+import std;
+import odesk.picture;
+import openhal.link.talk;
+import opensal.keys;
+import osal.letters;
+
+namespace odesk {
+
+using namespace openhal::display;
+using openhal::input::Event;
+using openhal::provider::Gone;
+using osal::link::now;
+using osal::link::Held;
+using picture::meet;
+using picture::none;
+namespace link = openhal::link;
+namespace provider = openhal::provider;
+namespace input = openhal::input;
+namespace ev = openhal::input::ev;
+namespace dis = openhal::display::is;
+namespace keys = opensal::keys;
+
+namespace {
+
+constexpr std::uint32_t kPointer = 0x7fff'fff0;                            // the device every program is told a pointer by
+constexpr std::uint32_t kFingers = 0x7fff'fff1, kKeyboard = 0x7fff'fff2;
+constexpr double kReach = 6, kLeast = 96;                                  // of an edge, for a hand; the least a hand makes a window
+constexpr std::uint32_t kGround = 0xff16181d, kSpace = 0xff1f232b, kTitle = 0xff2a2f3a, kTitleOn = 0xff3d5a8c, kInk = 0xffe6e9ef, kEdge = 0xff4a5160,
+                        kClose = 0xffb4545a, kNothing = 0xff000000, kDrop = 0x60305080;
+
+using Message = openhal::display::Message;
+
+// A surface of a program: a window of the plane, or what lies beside or upon one.
+struct Shape {
+    std::uint32_t display { 0 }, of { 0 }, flags { 0 };
+    As            as { As::window };
+    bool          framed { true }, holds { false };
+    Typing        typing;
+    WindowId      window { 0 };                                            // the plane's number of it; 0: it is of a window
+    std::string   title;
+    std::uint32_t logical_width { 0 }, logical_height { 0 };               // of what it draws, as asked for
+    std::int32_t  x { 0 }, y { 0 };                                        // of one that lies upon another: from its top left, device pixels
+    // As last laid.
+    Rect          around, at;                                              // with its title; what it draws: device pixels of the screen
+    bool          seen { false };
+    std::uint32_t wide { 0 }, high { 0 };                                  // the size its program was told
+    // Its last picture.
+    std::vector<std::uint32_t>    pixels;                                  // a copy: whoever drew it may do with its own as it likes
+    std::int32_t                  across { 0 }, down { 0 };
+    std::optional<std::uint64_t>  waits;
+    std::uint64_t                 frames { 0 };
+    Pointer                       cursor { .name = "default" };
+    std::vector<std::uint32_t>    areas;                                   // of a border it draws itself, as it told them
+};
+
+struct Program {
+    std::uint64_t               number { 0 };
+    Run                         run;
+    std::shared_ptr<link::End>  end;
+    std::function<void()>       woken;
+    std::deque<std::pair<Message, std::vector<Held>>> out;
+    bool                        over { false };                            // its stage is gone
+    link::Memories              memories;
+    std::vector<Shape>          shapes;                                    // the last is before the others of it
+    std::jthread                serves;
+};
+
+// Which sides of a window go with the hand.
+struct Sides { bool left { false }, top { false }, right { false }, bottom { false }; bool any() const { return left || top || right || bottom; } };
+
+struct Hand {                                                              // a window held by its title or by an edge, or (0) the plane
+    WindowId            window { 0 };
+    double              x { 0 }, y { 0 };
+    Sides               sides {};
+    layout::Rect        from {};                                           // where it was
+    std::optional<layout::DragSession> session;
+};
+
+// Of a place upon an axis, the nearest pixel of so many; and the other way.
+std::int32_t pixel_of(std::int32_t value, std::int32_t of) { return static_cast<std::int32_t>((std::int64_t{value} * (of - 1) + input::kAxisMost / 2) / input::kAxisMost); }
+std::int32_t axis_of(std::int32_t pixel, std::int32_t of) {
+    const auto last = std::max(of - 1, 1);
+    return static_cast<std::int32_t>((std::int64_t{std::clamp(pixel, 0, last)} * input::kAxisMost + last / 2) / last);
+}
+
+}  // namespace
+
+struct Desktop::State {
+    // ── what is beneath ──
+    Options                      options;
+    std::unique_ptr<osal::Stage> below;
+    bool                         hosted { false }, exchanges { false }, drops { false }, ended { false };
+    std::uint32_t                screen { 0 }, density { kDensity };
+    std::int32_t                 width { 0 }, height { 0 };
+    std::map<std::uint32_t, input::Capabilities> devices;
+    std::optional<input::Layout> keyboard_layout;
+    keys::Keyboard               keyboard;
+
+    // ── what is upon it ──
+    layout::Layout                                  plane;
+    std::map<std::uint64_t, std::unique_ptr<Program>> programs;
+    std::vector<std::unique_ptr<Program>>           left;                  // ended: their threads joined by whoever turns
+    std::uint64_t                                   runs { 0 }, windows { 0 }, version { 1 };
+
+    // ── a person's hands ──
+    struct Upon {
+        std::uint64_t program { 0 };
+        std::uint32_t display { 0 };
+        bool operator==(const Upon&) const = default;
+        explicit operator bool() const { return program != 0; }
+    };
+    Upon                                    typed_to, over, pressed_on;
+    std::set<std::uint16_t>                 buttons;
+    std::set<std::uint32_t>                 held, swallowed;               // keys, by their code; those the desktop took for itself
+    std::int32_t                            x { 0 }, y { 0 }, held_x { 0 }, held_y { 0 };
+    std::optional<Hand>                     hand;
+    bool                                    pointing { false };            // there is a pointer: somebody has moved one
+    std::vector<Event>                      told_at;                       // where it is, as the one beneath it was told last
+
+    // ── the picture ──
+    struct Own { std::uint32_t number { 0 }; std::shared_ptr<link::Shared> memory; std::int32_t width { 0 }; std::vector<Rect> stale; };
+    struct Flight { std::uint64_t number { 0 }; std::vector<std::tuple<std::uint64_t, std::uint32_t, std::uint64_t>> of; };
+    std::array<Own, 2>                      two;
+    std::size_t                             draws { 0 };
+    std::optional<Flight>                   flight;
+    std::uint64_t                           frames { 0 };
+    std::uint32_t                           owned { 0 };
+    bool                                    dirty { false };
+    std::map<std::tuple<std::string, std::int32_t, std::uint32_t>, Written> written;
+
+    mutable std::mutex                      mutex;
+    std::condition_variable                 rung;
+    bool                                    bell { false }, woken { false };
+
+    explicit State(Options given) : options{std::move(given)}, plane{options.layout} {}
+
+    // Held while anything here is read or changed; when it is let go, the programs that have something to hear are rung.
+    class Holding {
+    public:
+        explicit Holding(State& state) : state_{state}, held_{state.mutex} {}
+        ~Holding() {
+            std::vector<std::function<void()>> bells;
+            for (auto& [number, program] : state_.programs)
+                if (!program->out.empty() && program->woken) bells.push_back(program->woken);
+            held_.unlock();
+            for (const auto& ring : bells) ring();
+        }
+        Holding(const Holding&) = delete;
+        Holding& operator=(const Holding&) = delete;
+    private:
+        State&                       state_;
+        std::unique_lock<std::mutex> held_;
+    };
+
+    void ring(bool wakes = false) {
+        {
+            const std::lock_guard held{mutex_of_bell};
+            bell = true, woken = woken || wakes;
+        }
+        rung.notify_all();
+    }
+    std::mutex mutex_of_bell;
+
+    // ── finding ──────────────────────────────────────────────────────
+
+    Program* program(std::uint64_t number) {
+        const auto found = programs.find(number);
+        return found == programs.end() ? nullptr : found->second.get();
+    }
+    static Shape* shape(Program& of, std::uint32_t display) {
+        const auto found = std::ranges::find(of.shapes, display, &Shape::display);
+        return found == of.shapes.end() ? nullptr : &*found;
+    }
+    Shape* shape(const Upon& upon) {
+        auto* const of = program(upon.program);
+        return of ? shape(*of, upon.display) : nullptr;
+    }
+    std::pair<Program*, Shape*> window(WindowId id) {
+        for (auto& [number, of] : programs)
+            for (auto& each : of->shapes)
+                if (each.window == id && id != 0) return {of.get(), &each};
+        return {};
+    }
+    // The window a surface belongs to.
+    static Shape* root(Program& of, std::uint32_t display) {
+        auto* each = shape(of, display);
+        while (each && each->window == 0 && each->of) each = shape(of, each->of);
+        return each;
+    }
+    static void tell(Program& to, Message message, std::vector<Held> handles = {}) { to.out.emplace_back(std::move(message), std::move(handles)); }
+
+    // ── sizes ────────────────────────────────────────────────────────
+
+    double       scale() const { return density / 120.0; }
+    std::int32_t pixels(double logical) const { return static_cast<std::int32_t>(std::lround(logical * scale())); }
+    Rect         whole() const { return {0, 0, width, height}; }
+    layout::Size size() const { return {width / scale(), height / scale()}; }
+    Rect         upon_screen(const layout::Rect& r) const {
+        const auto left = pixels(r.x), top = pixels(r.y);
+        return {left, top, pixels(r.x + r.width) - left, pixels(r.y + r.height) - top};
+    }
+
+    // ── a program's side ─────────────────────────────────────────────
+
+    using Handles = std::span<const Held>;
+
+    void take(Program& p, const provider::Memory& m, Handles handles) { 
+        // Read, and not looked at in place: a program that makes its file shorter ends nobody else.
+        std::vector<Held> own;
+        own.push_back(handles.empty() ? Held{} : again(handles[0]));
+        p.memories.keep(m, own);
+    }
+    // The same file once more: a handle is for one who has it, and a connection gives another to the one at its other end.
+    static Held again(const Held& handle) {
+        auto ends = link::End::pair();
+        if (!ends || !ends->first->send(std::as_bytes(std::span("a")), std::span(&handle, 1))) return {};
+        auto came = ends->second->receive();
+        return came && !came->handles.empty() ? std::move(came->handles[0]) : Held{};
+    }
+    void take(Program& p, const provider::Forget& f, Handles) { p.memories.forget(f); }
+
+    void take(Program& p, const Open& o, Handles) {
+        Shape s{.display = o.display, .of = o.of, .as = o.as, .framed = o.framed, .title = o.title, .logical_width = o.width, .logical_height = o.height};
+        if (o.as != As::window) {
+            const auto* const other = shape(p, o.of);
+            if (!other) return tell(p, Gone{o.display, "the one it is of is not there"});
+            s.x = static_cast<std::int32_t>(o.x), s.y = static_cast<std::int32_t>(o.y);
+        } else {
+            s.window = ++windows;
+            const auto title = s.framed ? options.layout.title : 0.0;
+            plane.add(s.window, {o.width / 1.0, o.height + title}, false, {.app_id = p.run.name, .title = o.title});
+        }
+        p.shapes.push_back(std::move(s));
+        lay();
+        if (o.as != As::list && o.as != As::tip) type_to({p.number, o.display});
+        moves(x, y, now());                                                // what is beneath the pointer may be another
+    }
+
+    void take(Program& p, const Shut& shut, Handles) { goes(p, shut.display, "it was shut"); }
+    void goes(Program& p, std::uint32_t display, std::string_view why) {
+        std::vector<std::uint32_t> with;
+        for (const auto& s : p.shapes)
+            if (s.of == display && s.window == 0) with.push_back(s.display);
+        for (const auto each : with) goes(p, each, why);
+        const auto* const s = shape(p, display);
+        if (!s) return;
+        const Upon   it{p.number, display};
+        const Upon   before = s->of && s->window == 0 ? Upon{p.number, s->of} : Upon{};
+        damage(s->around);
+        if (s->window) {
+            if (hand && hand->window == s->window) hand.reset();
+            plane.remove(s->window);
+        }
+        if (over == it) leave(now());
+        if (pressed_on == it) pressed_on = {};
+        std::erase_if(p.shapes, [&](const Shape& each) { return each.display == display; });
+        tell(p, Gone{display, std::string(why)});
+        if (typed_to == it) typed_to = {}, before ? type_to(before) : follow_focus();
+        lay();
+        moves(x, y, now());
+    }
+
+    void take(Program& p, const Frame& f, Handles) {
+        auto* const s = shape(p, f.display);
+        if (!s) return;
+        const auto wide = static_cast<std::int32_t>(f.width), high = static_cast<std::int32_t>(f.height);
+        const bool other = s->across != wide || s->down != high;
+        if (other) s->across = wide, s->down = high, s->pixels.assign(std::size_t{f.width} * f.height, 0);
+        auto changed = other || f.changed.empty() ? std::vector<Rect>{{0, 0, wide, high}} : rects_of(f.changed);
+        const auto memory = p.memories.at(f.memory);
+        for (auto& r : changed) {
+            r = meet(r, {0, 0, wide, high});
+            for (auto y = r.y; y < r.y + r.height; ++y) {
+                const auto row = std::span(s->pixels).subspan(static_cast<std::size_t>(y) * f.width + static_cast<std::size_t>(r.x), static_cast<std::size_t>(r.width));
+                if (!memory->read(f.offset + std::uint64_t{f.stride} * static_cast<std::uint64_t>(y) + static_cast<std::uint64_t>(r.x) * 4, std::as_writable_bytes(row)))
+                    throw link::Misfit{"a memory is shorter than it was"};
+            }
+        }
+        s->waits = f.number;
+        if (!s->seen) return;
+        if (other || s->at.width != wide || s->at.height != high) return damage(s->at);
+        for (auto r : changed) r.x += s->at.x, r.y += s->at.y, damage(meet(r, s->at));
+    }
+
+    void take(Program& p, const Set& set, Handles) {
+        auto* const s = shape(p, set.display);
+        if (!s) return;
+        if (s->title != set.title) s->title = set.title, ++version, damage(s->around);
+        if (s->window) {
+            if (((set.flags & dis::whole_screen) != 0) != plane.fullscreen(s->window)) plane.set_fullscreen(s->window, (set.flags & dis::whole_screen) != 0);
+            if (((set.flags & dis::maximised) != 0) != plane.maximized(s->window)) plane.toggle_maximized(s->window);
+            away(*s, (set.flags & dis::put_away) != 0);
+            if (set.flags & dis::before_others) type_to({p.number, s->display});
+            if (set.width && set.height && resizes(s->window))
+                plane.place(s->window, {s->around.x / scale(), s->around.y / scale(), set.width / scale(), set.height / scale() + (s->framed ? options.layout.title : 0)});
+        } else if (set.width && set.height)
+            s->logical_width = static_cast<std::uint32_t>(set.width / scale()), s->logical_height = static_cast<std::uint32_t>(set.height / scale());
+        lay();
+        moves(x, y, now());
+    }
+    void away(Shape& s, bool put_away) {
+        if (((s.flags & dis::put_away) != 0) == put_away) return;
+        s.flags ^= dis::put_away;
+        damage(s.around);
+        ++version;
+        if (put_away && typed_to.display == s.display) typed_to = {}, follow_focus(s.window);
+    }
+
+    void take(Program& p, const Pointer& pointer, Handles) {
+        if (auto* const s = shape(p, pointer.display)) s->cursor = pointer, shows_pointer();
+    }
+    void take(Program& p, const Hold& hold, Handles) {
+        if (auto* const s = shape(p, hold.display)) s->holds = hold.pointer, shows_pointer();
+    }
+    void take(Program& p, const Areas& areas, Handles) {
+        if (auto* const s = shape(p, areas.display)) s->areas = areas.areas;
+    }
+    void take(Program& p, const Typing& typing, Handles) {
+        if (auto* const s = shape(p, typing.display)) s->typing = typing, tells_typing();
+    }
+
+    // ── the clipboard: one, of all programs and of the system beneath ──
+
+    struct Copied { std::uint64_t number { 0 }, program { 0 }, theirs { 0 }; std::vector<std::string> types; };    // program 0: what is beneath has it
+    struct Pasted { std::uint64_t of { 0 }, to { 0 }; std::string type; };                                          // to 0: what is beneath asked
+    std::optional<Copied> clipboard;
+    std::vector<Pasted>   pastes;
+    std::uint64_t         copies { 1ull << 40 }, brings { 0 };             // its own numbers, beyond those beneath. brings: the number of what a person holds, of what is beneath
+    Upon                  brought;                                         // over whom
+
+    static Offer offer_of(const Copied& copied) { return {.place = openhal::display::Place::clipboard, .number = copied.number, .types = copied.types}; }
+    void copied(std::uint64_t by, const Offer& offer) {
+        for (const auto& asked : std::exchange(pastes, {})) gives(asked, {.number = asked.of, .type = asked.type}, {});
+        clipboard = Copied{++copies, by, offer.number, offer.types};
+        for (auto& [number, p] : programs)
+            if (number != by) tell(*p, offer_of(*clipboard));
+        if (by != 0 && exchanges) below->say(offer_of(*clipboard));
+    }
+    void asks(std::uint64_t by, const Ask& ask) {
+        const Pasted asked{ask.number, by, ask.type};
+        if (!clipboard || clipboard->number != ask.number || !std::ranges::contains(clipboard->types, ask.type)) return gives(asked, {.number = ask.number, .type = ask.type}, {});
+        pastes.push_back(asked);
+        const Ask to{clipboard->theirs, ask.type};
+        if (clipboard->program == 0) below->say(to);
+        else if (auto* const p = program(clipboard->program)) tell(*p, to);
+    }
+    // What was asked for has come from who has it.
+    void given(std::uint64_t by, const Give& give, Handles handles) {
+        if (!clipboard || clipboard->program != by || clipboard->theirs != give.number) return;
+        for (const auto& asked : pastes)
+            if (asked.type == give.type) gives(asked, give, handles);
+        std::erase_if(pastes, [&](const Pasted& asked) { return asked.type == give.type; });
+    }
+    void gives(const Pasted& asked, Give give, Handles handles) {
+        give.number = asked.of;
+        if (asked.to == 0) return void(below->say(give, handles));
+        std::vector<Held> own;
+        for (const auto& each : handles) own.push_back(again(each));
+        if (auto* const p = program(asked.to)) tell(*p, std::move(give), std::move(own));
+    }
+    void take(Program& p, const Offer& offer, Handles) { copied(p.number, offer); }
+    void take(Program& p, const Ask& ask, Handles) {
+        if (brings == ask.number && brought.program == p.number) below->say(ask);
+        else asks(p.number, ask);
+    }
+    void take(Program& p, const Give& give, Handles handles) { given(p.number, give, handles); }
+    void on(const Offer& offer, Handles) {
+        if (offer.place == openhal::display::Place::clipboard) return copied(0, offer);
+        // Files a person brings from beneath: offered to what they are held over.
+        const auto [p, s] = beneath(static_cast<std::int32_t>(offer.x), static_cast<std::int32_t>(offer.y));
+        const Upon to = s ? Upon{p->number, s->display} : Upon{};
+        if (auto* const before = program(brought.program); before && !(brought == to)) tell(*before, Offer{.place = offer.place, .number = offer.number, .display = brought.display});
+        brought = to, brings = offer.number;
+        if (!s) return;
+        auto here = offer;
+        here.display = s->display, here.x -= static_cast<std::uint32_t>(s->at.x), here.y -= static_cast<std::uint32_t>(s->at.y);
+        tell(*p, std::move(here));
+    }
+    void on(const Files& files, Handles handles) {
+        std::vector<Held> own;
+        for (const auto& each : handles) own.push_back(again(each));
+        if (auto* const p = program(brought.program)) tell(*p, files, std::move(own));
+    }
+    void on(const Ask& ask, Handles) { asks(0, ask); }
+    void on(const Give& give, Handles handles) { given(0, give, handles); }
+    // What a program had copied is gone with it.
+    void forgets(std::uint64_t of) {
+        std::erase_if(pastes, [&](const Pasted& asked) { return asked.to == of; });
+        if (clipboard && clipboard->program == of) copied(of, {});
+    }
+
+    // ── where everything lies ────────────────────────────────────────
+
+    // The plane arranged anew, and every program told what is other.
+    void lay() {
+        if (width == 0) return;
+        const auto placed = plane.arrange(size());
+        for (auto& [number, p] : programs) {
+            for (auto& s : p->shapes) {
+                if (s.window == 0) continue;
+                const auto it = std::ranges::find(placed, s.window, &layout::Placement::id);
+                const bool there = it != placed.end() && it->visible && !(s.flags & dis::put_away);
+                const auto around = it == placed.end() ? s.around : upon_screen(it->rect);
+                auto       at = around;
+                if (it != placed.end()) {
+                    const bool   titled = s.framed && !it->fullscreen;
+                    const double title = titled ? options.layout.title * it->zoom : 0;
+                    const auto   high = std::min(pixels(title), at.height);
+                    at.y += high, at.height -= high;
+                    if (it->collapsed) at.height = 0;
+                    else {
+                        const auto wide = std::max(1.0, std::round(it->rect.width / it->zoom * scale()));
+                        const auto tall = std::max(1.0, std::round((it->rect.height / it->zoom - (titled ? options.layout.title : 0)) * scale()));
+                        s.logical_width = static_cast<std::uint32_t>(std::lround(wide / scale())), s.logical_height = static_cast<std::uint32_t>(std::lround(tall / scale()));
+                        says(*p, s, static_cast<std::uint32_t>(wide), static_cast<std::uint32_t>(tall));
+                    }
+                }
+                laid(s, around, at, there);
+                stands(*p, s, it == placed.end() ? nullptr : &*it);
+            }
+            // What lies upon a window, in the order it came.
+            for (auto& s : p->shapes) {
+                if (s.window != 0) continue;
+                const auto* const other = shape(*p, s.of);
+                if (!other) continue;
+                const auto wide = std::max(1, std::min(pixels(s.logical_width), width)), tall = std::max(1, std::min(pixels(s.logical_height), height));
+                Rect at{0, 0, wide, tall};
+                if (beside(s.as)) at.x = other->at.x + s.x, at.y = other->at.y + s.y;
+                else at.x = other->at.x + (other->at.width - wide) / 2, at.y = other->at.y + (other->at.height - tall) / 2;
+                at.x = std::max(0, std::min(at.x, width - wide)), at.y = std::max(0, std::min(at.y, height - tall));
+                says(*p, s, static_cast<std::uint32_t>(wide), static_cast<std::uint32_t>(tall));
+                laid(s, s.framed ? Rect{at.x - 1, at.y - 1, at.width + 2, at.height + 2} : at, at, other->seen);
+                stands(*p, s, nullptr);
+            }
+        }
+    }
+    void laid(Shape& s, const Rect& around, const Rect& at, bool seen) {
+        if (s.around == around && s.at == at && s.seen == seen) return;
+        damage(s.around), damage(around);
+        s.around = around, s.at = at, s.seen = seen;
+        ++version;
+    }
+    void says(Program& p, Shape& s, std::uint32_t wide, std::uint32_t high) {
+        if (s.wide == wide && s.high == high) return;
+        s.wide = wide, s.high = high;
+        const Mode mode{wide, high, refresh};
+        tell(p, Display{.display = s.display, .origin = Origin::hosted, .density = density, .mode = mode.packed(), .modes = {mode.packed()}});
+    }
+    // How it stands, told where that is other.
+    void stands(Program& p, Shape& s, const layout::Placement* placed) {
+        auto flags = s.flags & dis::put_away;
+        if (s.seen) flags |= dis::seen;
+        if (placed && (placed->maximized || placed->tiled)) flags |= dis::maximised;
+        if (placed && placed->fullscreen) flags |= dis::whole_screen;
+        if (typed_to == Upon{p.number, s.display}) flags |= dis::typed_to;
+        if (std::exchange(s.flags, flags) == flags) return;
+        const auto place = [](std::int32_t v) { return static_cast<std::uint32_t>(v); };
+        tell(p, openhal::display::State{s.display, flags, place(-s.at.x), place(-s.at.y), place(width), place(height)});
+        damage(s.around);
+        ++version;
+    }
+    std::uint32_t refresh { 0 };
+
+    // ── what comes from beneath ──────────────────────────────────────
+
+    void listen() {
+        std::vector<Held> handles;
+        while (auto message = below->hear(handles)) {
+            std::visit([&]<class M>(const M& each) {
+                if constexpr (requires { on(each); }) on(each);
+                else if constexpr (requires { on(each, Handles{handles}); }) on(each, Handles{handles});
+            }, *message);
+            handles.clear();
+        }
+    }
+    void on(const Display& d) {
+        if (screen != 0 && d.display != screen) return;
+        const auto mode = Mode::of(d.mode);
+        const bool first = screen == 0;
+        screen = d.display, density = d.density, refresh = mode.refresh;
+        width = static_cast<std::int32_t>(mode.width), height = static_cast<std::int32_t>(mode.height);
+        if (first && !hosted) below->say(Take{d.display, 0});
+        if (first) x = width / 2, y = height / 2;
+        for (auto& [number, p] : programs)
+            for (auto& s : p->shapes) s.wide = 0;                          // the density may be another: they are told again
+        lay();
+        damage(whole());
+        shows_pointer();
+    }
+    void on(const Gone& g) {
+        devices.erase(g.number);
+        if (g.number == screen) screen = 0, ended = true, flight.reset();
+    }
+    void on(const Asked&) { ended = true; }
+    void on(const Shown& shown) {
+        if (!flight || flight->number != shown.number) return;
+        for (const auto& [number, display, frame] : std::exchange(flight, std::nullopt)->of)
+            if (auto* const p = program(number)) {
+                if (auto* const s = shape(*p, display)) ++s->frames;
+                tell(*p, Shown{display, frame, shown.when});
+            }
+    }
+    void on(const input::Layout& layout) {
+        keyboard.hear(layout), keyboard_layout = layout;
+        for (auto& [number, p] : programs) tell(*p, layout);
+    }
+    void on(const input::Capabilities& c) { devices[c.device] = c; }
+    void on(const input::Report& report) {
+        const auto device = devices.find(report.device);
+        if (device == devices.end()) return;
+        std::vector<Event> events;
+        for (const auto each : report.events) events.push_back(Event::of(each));
+        const auto kinds = device->second.kinds;
+        if (kinds & input::kind::keyboard)
+            for (const auto& e : events)
+                if (e.type == ev::key && !(e.code >= 0x100 && e.code < 0x160)) typed(e.code, e.value, report.when);
+        if (kinds & (input::kind::pointer | input::kind::pen)) pointed(events, report.when);
+        if (kinds & input::kind::touch) touched(device->second, events, report.when);
+    }
+    // Where the desktop is itself a window: it is typed to, or it is not, and then nothing upon it is.
+    void on(const openhal::display::State& s) {
+        if (!hosted || s.display != screen) return;
+        if (const bool now_ = (s.flags & dis::typed_to) != 0; std::exchange(awake, now_) != now_) now_ ? follow_focus() : type_to({});
+    }
+    // Text as an input method beneath made it: for who is typed to.
+    void on(const Text& text) {
+        auto* const s = shape(typed_to);
+        if (!s || !s->typing.wanted) return;
+        auto to = text;
+        to.display = s->display;
+        tell(*program(typed_to.program), to);
+    }
+    bool methods { false }, awake { true };                                // what is beneath makes text of keys; and has the desktop typed to
+    // Where the text goes that is typed, for the input method beneath to show its own there.
+    void tells_typing() {
+        if (!methods || !screen) return;
+        const auto* const s = shape(typed_to);
+        Typing typing{.display = screen};
+        if (s && s->typing.wanted) {
+            typing = s->typing, typing.display = screen;
+            typing.x += static_cast<std::uint32_t>(s->at.x), typing.y += static_cast<std::uint32_t>(s->at.y);
+        }
+        below->say(typing);
+    }
+
+    // ── keys ─────────────────────────────────────────────────────────
+
+    // The desktop's own combinations; true where it was one.
+    bool own(std::uint32_t symbol, std::uint32_t mods, std::uint16_t code) {
+        const bool super = (mods & opensal::mod::super) != 0, alt = (mods & opensal::mod::alt) != 0;
+        if (alt && symbol == keys::sym::tab) return next(), true;
+        if (!super) return false;
+        constexpr std::uint16_t kDigit1 = 2, kDigit9 = 10, kW = 17, kQ = 16, kF = 33, kUp = 103, kLeft = 105, kRight = 106, kDown = 108;
+        if (code >= kDigit1 && code <= kDigit9) return plane.show(code - kDigit1 + 1), arranged(), true;
+        switch (code) {
+            case kW: plane.set_view(plane.view() == layout::View::workspace ? layout::View::wuxian : layout::View::workspace); break;
+            case kF: if (const auto id = plane.focused()) plane.toggle_fullscreen(*id); break;
+            case kQ: if (const auto [p, s] = window(plane.focused().value_or(0)); s) tell(*p, Asked{s->display}); return true;
+            case kLeft: plane.move_focus(layout::Direction::left); break;
+            case kRight: plane.move_focus(layout::Direction::right); break;
+            case kUp: plane.move_focus(layout::Direction::up); break;
+            case kDown: plane.move_focus(layout::Direction::down); break;
+            default: return false;
+        }
+        return arranged(), true;
+    }
+    // The next of the windows, in the order they came.
+    void next() {
+        std::vector<WindowId> all;
+        for (auto& [number, p] : programs)
+            for (auto& s : p->shapes)
+                if (s.window) all.push_back(s.window);
+        if (all.size() < 2) return;
+        std::ranges::sort(all);
+        const auto after = std::ranges::upper_bound(all, plane.focused().value_or(0));
+        reveal(after == all.end() ? all.front() : *after);
+    }
+    void reveal(WindowId id) {
+        if (const auto [p, s] = window(id); s) away(*s, false);
+        if (const auto workspace = plane.workspace_of(id); workspace && plane.view() == layout::View::workspace && *workspace != plane.current()) plane.show(*workspace);
+        plane.focus(id);
+        arranged();
+    }
+    void arranged() { follow_focus(), lay(), damage(whole()), ++version, moves(x, y, now()); }
+
+    void typed(std::uint16_t code, std::int32_t value, std::uint64_t when) {
+        const auto [symbol, mods] = keyboard.strikes(code, value);
+        if (value == 1 && own(symbol, mods, code)) return void(swallowed.insert(code));
+        if (value == 0 && swallowed.erase(code)) return;                   // of a key the programs did not see go down
+        value ? void(held.insert(code)) : void(held.erase(code));
+        auto* const s = shape(typed_to);
+        if (!s) return;
+        auto& p = *program(typed_to.program);
+        tell(p, input::Report{kKeyboard, when, {Event{ev::key, code, value}.packed()}});
+        if (methods) return;
+        if (const auto c = keys::written(symbol, mods); s->typing.wanted && value && c >= U' ' && c != 0x7f) tell(p, Text{s->display, true, keys::utf8(c), 0, 0});
+    }
+    void type_to(Upon to) {
+        if (!awake) to = {};
+        if (to == typed_to) return;
+        // What a person holds is let go for who was typed to.
+        if (auto* const p = program(typed_to.program))
+            for (const auto code : held) tell(*p, input::Report{kKeyboard, now(), {Event{ev::key, static_cast<std::uint16_t>(code), 0}.packed()}});
+        typed_to = to;
+        if (auto* const p = program(to.program))
+            if (const auto* const of = root(*p, to.display); of && of->window && plane.focused() != of->window) plane.focus(of->window);
+        ++version;
+        tells_typing();
+        shows_pointer();
+        lay();
+        damage(whole());
+    }
+    // Who is typed to is the window the plane has focused, or what lies upon it.
+    void follow_focus(WindowId but = 0) {
+        auto id = plane.focused().value_or(0);
+        if (id == but && but != 0) {
+            id = 0;
+            for (auto& [number, p] : programs)
+                for (auto& s : p->shapes)
+                    if (s.window && s.window != but && s.seen) id = s.window;
+            if (id) plane.focus(id);
+        }
+        const auto [p, s] = window(id);
+        if (!s) return void(type_to({}));
+        auto on = s->display;
+        for (bool found = true; found;) {
+            found = false;
+            for (const auto& each : p->shapes)
+                if (each.of == on && each.window == 0 && !beside(each.as)) on = each.display, found = true;
+        }
+        type_to({p->number, on});
+    }
+
+    // ── the pointer ──────────────────────────────────────────────────
+
+    // The windows, the topmost first, each with what lies upon it.
+    std::vector<std::pair<Program*, Shape*>> before() {
+        std::vector<std::pair<Program*, Shape*>> all;
+        auto placed = plane.arrange(size());
+        for (const auto& each : placed | std::views::reverse) {
+            const auto [p, s] = window(each.id);
+            if (!s || !s->seen) continue;
+            for (auto& other : p->shapes | std::views::reverse)
+                if (other.window == 0 && root(*p, other.display) == s) all.emplace_back(p, &other);
+            all.emplace_back(p, s);
+        }
+        return all;
+    }
+    static bool has(const Rect& r, std::int32_t at_x, std::int32_t at_y) { return at_x >= r.x && at_y >= r.y && at_x < r.x + r.width && at_y < r.y + r.height; }
+    // The topmost that takes a pointer there. One that a modal dialog keeps a person from takes none.
+    std::pair<Program*, Shape*> beneath(std::int32_t at_x, std::int32_t at_y) {
+        for (const auto& [p, s] : before()) {
+            if (s->as == As::tip || !has(s->around, at_x, at_y)) continue;
+            const bool kept = std::ranges::any_of(p->shapes, [&](const Shape& other) { return other.as == As::modal && other.of == s->display; });
+            if (kept) return {};
+            return {p, s};
+        }
+        return {};
+    }
+    void report(Program& p, std::vector<Event> events, std::uint64_t when) {
+        input::Report r{.device = kPointer, .when = when};
+        for (const auto& e : events) r.events.push_back(e.packed());
+        tell(p, std::move(r));
+    }
+    void leave(std::uint64_t when) {
+        if (auto* const p = program(over.program)) {
+            report(*p, {{ev::key, ev::here, 0}}, when);
+            tell(*p, input::Capabilities{.device = kPointer, .kinds = input::kind::pointer});
+        }
+        over = {};
+    }
+    std::vector<Event> place_upon(const Shape& s) const {
+        return {{ev::abs, ev::abs_x, axis_of(x - s.at.x, s.at.width)}, {ev::abs, ev::abs_y, axis_of(y - s.at.y, s.at.height)}};
+    }
+    // `by_hand`: a person moved it; else what lies beneath it may be another, and only that is told.
+    void moves(std::int32_t to_x, std::int32_t to_y, std::uint64_t when, bool by_hand = false) {
+        pointing = pointing || by_hand;
+        if (width == 0 || !pointing) return;
+        x = std::clamp(to_x, 0, width - 1), y = std::clamp(to_y, 0, height - 1);
+        if (hand) return carries();
+        Upon to = pressed_on;
+        if (!to)
+            if (const auto [p, s] = beneath(x, y); s && has(s->at, x, y)) to = {p->number, s->display};
+        if (to != over) {
+            leave(when);
+            if (auto* const p = program(to.program)) {
+                over = to, told_at.clear();
+                tell(*p, input::Capabilities{.device = kPointer, .kinds = input::kind::pointer, .display = to.display, .axes = {ev::abs_x, 0, input::kAxisMost, ev::abs_y, 0, input::kAxisMost}});
+                report(*p, {{ev::key, ev::here, 1}}, when);
+            }
+            shows_pointer();
+        }
+        if (const auto* const s = shape(over); s && std::exchange(told_at, place_upon(*s)) != told_at) report(*program(over.program), told_at, when);
+        if (!hosted) below->say(Point{screen, static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)});
+    }
+    void pointed(std::span<const Event> events, std::uint64_t when) {
+        std::int32_t right = 0, down = 0;
+        std::optional<std::int32_t> to_x, to_y;
+        std::vector<Event> turns;
+        for (const auto& e : events) {
+            if (e.type == ev::rel && e.code == ev::rel_x) right += e.value;
+            else if (e.type == ev::rel && e.code == ev::rel_y) down += e.value;
+            else if (e.type == ev::rel) turns.push_back(e);
+            else if (e.type == ev::abs && e.code == ev::abs_x) to_x = pixel_of(e.value, width);
+            else if (e.type == ev::abs && e.code == ev::abs_y) to_y = pixel_of(e.value, height);
+        }
+        const auto* const holder = shape(typed_to);
+        if (holder && holder->holds) {                                     // it stays where it is, and its motion is told alone
+            if (to_x) right += *to_x - std::exchange(held_x, *to_x);
+            if (to_y) down += *to_y - std::exchange(held_y, *to_y);
+            if (right || down) report(*program(typed_to.program), {{ev::rel, ev::rel_x, right}, {ev::rel, ev::rel_y, down}}, when);
+        } else if (to_x || to_y || right || down) {
+            held_x = to_x.value_or(x), held_y = to_y.value_or(y);
+            moves(to_x.value_or(x) + right, to_y.value_or(y) + down, when, true);
+        }
+        for (const auto& e : events)
+            if (e.type == ev::key && e.code == ev::here && e.value == 0 && !hand) leave(when);
+            else if (e.type == ev::key && ((e.code >= ev::left && e.code <= ev::extra) || e.code == ev::touch)) presses(e.code == ev::touch ? ev::left : e.code, e.value != 0, when);
+        if (!turns.empty() && !over && plane.view() == layout::View::wuxian) {
+            double notches = 0;
+            for (const auto& e : turns)
+                if (e.code == ev::rel_wheel_hi) notches += e.value / 120.0;
+            plane.zoom_at(std::pow(1.1, notches), x / scale(), y / scale());
+            arranged();
+        } else if (!turns.empty() && over) report(*program(over.program), std::move(turns), when);
+    }
+    // A finger is told of upon the surface it came down on.
+    Upon                   fingers_on;
+    std::set<std::int32_t> fingers;
+    std::int32_t           slot { 0 };
+    void touched(const input::Capabilities& device, std::span<const Event> events, std::uint64_t when) {
+        const auto value = [&](std::uint16_t code) -> std::optional<std::int32_t> {
+            for (const auto& e : events)
+                if (e.type == ev::abs && e.code == code) return e.value;
+            return std::nullopt;
+        };
+        if (!fingers_on) {
+            const auto to_x = value(ev::abs_touch_x), to_y = value(ev::abs_touch_y);
+            if (!to_x || !to_y) return;
+            const auto [p, s] = beneath(pixel_of(*to_x, width), pixel_of(*to_y, height));
+            dismiss(p, s);
+            if (!s) return;
+            fingers_on = {p->number, s->display};
+            if (s->as != As::list && s->as != As::tip) type_to(fingers_on);
+            tell(*p, input::Capabilities{.device = kFingers, .kinds = input::kind::touch, .display = fingers_on.display, .axes = device.axes});
+        }
+        const auto* const s = shape(fingers_on);
+        input::Report     to{.device = kFingers, .when = when};
+        for (auto e : events) {
+            const auto upon = [&](std::int32_t all, std::int32_t from, std::int32_t of) { return axis_of(pixel_of(e.value, all) - from, of); };
+            if (e.type == ev::abs && e.code == ev::abs_slot) slot = e.value;
+            else if (e.type == ev::abs && e.code == ev::abs_tracking) e.value >= 0 ? void(fingers.insert(slot)) : void(fingers.erase(slot));
+            else if (s && e.type == ev::abs && e.code == ev::abs_touch_x) e.value = upon(width, s->at.x, s->at.width);
+            else if (s && e.type == ev::abs && e.code == ev::abs_touch_y) e.value = upon(height, s->at.y, s->at.height);
+            to.events.push_back(e.packed());
+        }
+        if (s) tell(*program(fingers_on.program), std::move(to));
+        if (fingers.empty()) fingers_on = {};
+    }
+
+    void presses(std::uint16_t button, bool down, std::uint64_t when) {
+        if (down && buttons.empty()) {
+            const auto [p, s] = beneath(x, y);
+            dismiss(p, s);
+            if (s) {
+                if (s->as != As::list && s->as != As::tip) {
+                    const auto on = s->display;
+                    type_to({p->number, on});
+                }
+                if (const auto what = area_at(*s)) {
+                    buttons.insert(button);
+                    return borders(*p, *s, button, *what);                 // of a border of its own: the desktop's too
+                }
+                if (auto* const again = shape(*p, over.program == p->number ? over.display : s->display); again && again->window && (!has(again->at, x, y) || (again->framed && sides_at(*again).any()))) {
+                    buttons.insert(button);
+                    return titled(*p, *again, button);                     // its title is the desktop's
+                }
+                pressed_on = over;
+            } else if (plane.view() == layout::View::wuxian) {
+                buttons.insert(button);
+                hand = Hand{.x = x / scale(), .y = y / scale()};           // the plane itself, which goes with the hand
+                return;
+            }
+        }
+        down ? void(buttons.insert(button)) : void(buttons.erase(button));
+        if (!down && hand && buttons.empty()) return lets_go();
+        if (auto* const p = program(over.program)) report(*p, {{ev::key, button, down}}, when);
+        if (buttons.empty() && std::exchange(pressed_on, {})) moves(x, y, when);
+    }
+    void titled(Program& p, Shape& s, std::uint16_t button) {
+        if (button != ev::left) return;
+        const auto sides = sides_at(s);
+        if (!sides.any() && y < s.at.y && x >= s.around.x + s.around.width - (s.at.y - s.around.y)) return tell(p, Asked{s.display});
+        holds(s, sides);
+    }
+    void holds(const Shape& s, Sides sides) {
+        hand = Hand{.window = s.window, .x = x / scale(), .y = y / scale(), .sides = sides, .from = logical(s.around)};
+    }
+    // The sides a person has where they press: of a window that may have any size, within some pixels of its edge.
+    Sides sides_at(const Shape& s) const {
+        if (!s.window || !resizes(s.window)) return {};
+        const auto reach = pixels(kReach);
+        const auto& r = s.around;
+        return {.left = x < r.x + reach, .top = y < r.y + reach / 2, .right = x >= r.x + r.width - reach, .bottom = y >= r.y + r.height - reach};
+    }
+    // Whether it may have any size and place: it is no part of an arrangement now.
+    bool resizes(WindowId id) const {
+        const auto workspace = plane.workspace_of(id);
+        const auto* const info = workspace ? plane.workspace_info(*workspace) : nullptr;
+        return !plane.fullscreen(id) && !plane.maximized(id) && (!info || plane.floating(id) || info->rule == layout::Rule::stack);
+    }
+    std::optional<std::uint32_t> area_at(const Shape& s) const {
+        std::optional<std::uint32_t> found;
+        for (std::size_t i = 0; i + 4 < s.areas.size(); i += 5) {
+            const auto at = [&](std::size_t n) { return static_cast<std::int32_t>(s.areas[i + n]); };
+            if (has({s.at.x + at(1), s.at.y + at(2), at(3), at(4)}, x, y)) found = s.areas[i];
+        }
+        return found;
+    }
+    void borders(Program& p, Shape& s, std::uint16_t button, std::uint32_t what) {
+        namespace area = openhal::display::area;
+        if (button != ev::left) return;
+        if (what == area::close) return tell(p, Asked{s.display});
+        if (what == area::move) return holds(s, {});
+        if (what == area::maximise) return plane.toggle_maximized(s.window), arranged();
+        if (what == area::put_away) return away(s, true), arranged();
+        if (!resizes(s.window)) return;
+        holds(s, {.left = what == area::top_left || what == area::left || what == area::bottom_left, .top = what >= area::top_left && what <= area::top_right,
+                  .right = what >= area::top_right && what <= area::bottom_right, .bottom = what >= area::bottom_right && what <= area::bottom_left});
+    }
+    layout::Rect logical(const Rect& r) const { return {r.x / scale(), r.y / scale(), r.width / scale(), r.height / scale()}; }
+    void carries() {
+        const double at_x = x / scale(), at_y = y / scale();
+        if (hand->window == 0) {
+            plane.pan(at_x - std::exchange(hand->x, at_x), at_y - std::exchange(hand->y, at_y));
+            return lay(), damage(whole());
+        }
+        if (const auto& sides = hand->sides; sides.any()) {
+            auto to = hand->from;
+            const auto right = at_x - hand->x, down = at_y - hand->y;
+            if (sides.left) to.width = std::max(kLeast, to.width - right), to.x = hand->from.x + hand->from.width - to.width;
+            if (sides.top) to.height = std::max(kLeast, to.height - down), to.y = hand->from.y + hand->from.height - to.height;
+            if (sides.right) to.width = std::max(kLeast, to.width + right);
+            if (sides.bottom) to.height = std::max(kLeast, to.height + down);
+            plane.place(hand->window, to);
+            return lay(), damage(whole());
+        }
+        if (!hand->session && std::hypot(at_x - hand->x, at_y - hand->y) >= 4) hand->session = plane.begin_drag(hand->window, hand->x, hand->y);
+        if (hand->session) damage(whole());
+    }
+    void lets_go() {
+        const auto done = *std::exchange(hand, std::nullopt);
+        if (done.session) {
+            plane.drop(*done.session, plane.drop_at(*done.session, x / scale(), y / scale()));
+            arranged();
+        }
+    }
+    // What popped up goes when a person presses elsewhere, but for what they press upon and that is of.
+    void dismiss(Program* pressed, Shape* upon) {
+        std::vector<std::pair<Program*, std::uint32_t>> go;
+        for (auto& [number, p] : programs) {
+            std::set<std::uint32_t> stays;
+            if (p.get() == pressed)
+                for (const auto* s = upon; s; s = s->of ? shape(*p, s->of) : nullptr) stays.insert(s->display);
+            for (const auto& s : p->shapes)
+                if (beside(s.as) && !stays.contains(s.display)) go.emplace_back(p.get(), s.display);
+        }
+        for (const auto& [p, display] : go) goes(*p, display, "a person pressed elsewhere");
+    }
+    void shows_pointer() {
+        if (!screen) return;
+        const auto* const s = shape(over);
+        const auto* const holder = shape(typed_to);
+        Pointer shows{.display = screen};
+        if (holder && holder->holds) {}                                    // none
+        else shows.name = s && !s->cursor.name.empty() ? s->cursor.name : "default";
+        below->say(shows);
+    }
+
+    // ── the plain picture ────────────────────────────────────────────
+
+    void damage(const Rect& of) {
+        const auto r = meet(of, whole());
+        if (none(r)) return;
+        for (auto& own : two) {
+            own.stale.push_back(r);
+            if (own.stale.size() > 64) own.stale = {whole()};
+        }
+        dirty = true;
+    }
+    const Written& writes(const std::string& text, std::int32_t high, std::uint32_t colour) {
+        if (written.size() > 256) written.clear();
+        auto& known = written[{text, high, colour}];
+        if (known.height == 0) known = options.writes ? options.writes(text, high, colour) : small_letters(text, high, colour);
+        return known;
+    }
+    static Written small_letters(std::string_view text, std::int32_t high, std::uint32_t colour) {
+        const auto size = static_cast<std::uint32_t>(std::max(1, high / 7));
+        Written    out{.width = static_cast<std::int32_t>(osal::letters_across(text) * size), .height = static_cast<std::int32_t>(7 * size)};
+        out.pixels.resize(static_cast<std::size_t>(out.width) * static_cast<std::size_t>(out.height));
+        osal::letters(text, size, [&](std::uint32_t left, std::uint32_t top, std::uint32_t side) {
+            for (auto row = top; row < top + side; ++row)
+                std::fill_n(out.pixels.begin() + static_cast<std::ptrdiff_t>(std::size_t{row} * static_cast<std::size_t>(out.width) + left), side, colour);
+        });
+        return out;
+    }
+    std::vector<picture::Piece> pieces() {
+        std::vector<picture::Piece> all{{.at = whole(), .colour = plane.view() == layout::View::wuxian ? kGround : kSpace}};
+        if (plane.view() == layout::View::wuxian)
+            for (const auto& frame : plane.frames()) all.push_back({.at = upon_screen(frame.screen), .colour = kSpace});
+        for (const auto& [p, s] : before() | std::views::reverse) shows(all, *p, *s);
+        if (hand && hand->session) {
+            const auto preview = plane.preview(*hand->session, plane.drop_at(*hand->session, x / scale(), y / scale()));
+            for (const auto& r : {preview.box, preview.half, preview.target, preview.line})
+                if (r) all.push_back({.at = upon_screen(*r), .colour = kDrop, .opaque = false});
+        }
+        return all;
+    }
+    void shows(std::vector<picture::Piece>& all, const Program& p, const Shape& s) {
+        const auto title = Rect{s.around.x, s.around.y, s.around.width, s.at.y - s.around.y};
+        if (s.window && title.height > 0) {
+            const bool on = typed_to.program == p.number && plane.focused() == s.window;
+            all.push_back({.at = title, .colour = on ? kTitleOn : kTitle});
+            const auto inset = title.height / 4;
+            const auto name = p.run.confined.empty() ? s.title : std::format("[{}] {}", p.run.confined, s.title);
+            const auto& text = writes(name, title.height - 2 * inset, kInk);
+            const Rect  room{title.x + inset, title.y + (title.height - text.height) / 2, std::max(0, std::min(text.width, title.width - title.height - 2 * inset)), text.height};
+            all.push_back({.at = room, .pixels = picture::Pixels{text.pixels.data(), static_cast<std::uint32_t>(text.width), room.width, text.height}, .opaque = false});
+            all.push_back({.at = {title.x + title.width - title.height + inset, title.y + inset, title.height - 2 * inset, title.height - 2 * inset}, .colour = kClose});
+        } else if (!s.window && s.framed) all.push_back({.at = s.around, .colour = kEdge});
+        if (none(s.at)) return;
+        if (s.pixels.empty()) return all.push_back({.at = s.at, .colour = kNothing});
+        all.push_back({.at = s.at, .colour = kNothing, .pixels = picture::Pixels{s.pixels.data(), static_cast<std::uint32_t>(s.across), s.across, s.down}, .opaque = s.framed});
+    }
+    void compose() {
+        if (!dirty || flight || !screen || width == 0) return;
+        dirty = false;
+        Flight next{.number = ++frames, .of = {}};
+        for (auto& [number, p] : programs)
+            for (auto& s : p->shapes)
+                if (s.waits && s.seen) next.of.emplace_back(number, s.display, *std::exchange(s.waits, std::nullopt));
+        auto&      into = two[draws];
+        const auto stride = static_cast<std::uint32_t>(width) * 4;
+        const auto bytes = std::uint64_t{stride} * static_cast<std::uint32_t>(height);
+        if (!into.memory || into.memory->bytes().size() < bytes || into.width != width) {
+            if (into.memory) below->say(provider::Forget{into.number});
+            const auto unit = std::max(below->memory_unit(), link::Shared::unit());
+            auto       memory = link::Shared::make((bytes + unit - 1) / unit * unit);
+            if (!memory) return;
+            into = {.number = ++owned, .memory = *std::move(memory), .width = width, .stale = {whole()}};
+            below->say(provider::Memory{into.number, into.memory->bytes().size()}, std::span(&into.memory->file(), 1));
+        }
+        const auto all = pieces();
+        for (const auto& r : into.stale) picture::draw(all, reinterpret_cast<std::uint32_t*>(into.memory->bytes().data()), width, r);
+        Frame f{.display = screen, .number = next.number, .memory = into.number, .stride = stride, .width = static_cast<std::uint32_t>(width), .height = static_cast<std::uint32_t>(height)};
+        f.changed = packed(into.stale);
+        into.stale.clear();
+        draws = 1 - draws;
+        flight = std::move(next);
+        below->say(f);
+    }
+
+    std::vector<Facts::Surface> surfaces_of(Program& p, const Shape& window) const {
+        constexpr std::array<std::string_view, 6> kNames{"window", "dialog", "modal", "menu", "list", "tip"};
+        std::vector<Facts::Surface> all;
+        for (const auto& s : p.shapes)
+            if (root(p, s.display) == &window)
+                all.push_back({.surface = s.display - kAskedFor, .as = std::string(kNames[static_cast<std::size_t>(s.as)]), .title = s.title, .at = logical(s.at), .typed_to = typed_to == Upon{p.number, s.display}});
+        return all;
+    }
+
+    // ── asked by others ──────────────────────────────────────────────
+
+    // Something of a window or of the plane is done, and what follows from it.
+    bool does(WindowId id, auto&& act) {
+        const Holding held{*this};
+        const auto [p, s] = window(id);
+        if (!s) return false;
+        act(*p, *s);
+        arranged();
+        ring();
+        return true;
+    }
+    bool does(auto&& act) {
+        const Holding held{*this};
+        if (!act()) return false;
+        arranged();
+        ring();
+        return true;
+    }
+};
+
+namespace {
+
+// One program's place upon the desktop, as osal's rules ask for it.
+template <class State>
+class Place final : public osal::Stage {
+public:
+    Place(State& of, std::uint64_t program) : of_{of}, program_{program} {}
+    ~Place() override {
+        const typename State::Holding held{of_};
+        auto* const p = of_.program(program_);
+        if (!p) return;
+        while (!p->shapes.empty()) of_.goes(*p, p->shapes.back().display, "its program is gone");
+        of_.forgets(program_);
+        p->woken = {}, p->out.clear(), p->over = true;
+        ++of_.version;
+        of_.ring();
+    }
+    std::vector<std::string> parts() const override {
+        std::vector<std::string> all;
+        for (const auto each : {part::hosted, part::pointers, part::text, part::exchange, input::part::input, input::part::layout}) all.emplace_back(each);
+        if (of_.drops) all.emplace_back(part::drop);
+        return all;
+    }
+    std::uint64_t memory_unit() const override { return of_.below->memory_unit(); }
+    bool say(const openhal::display::Message& message, std::span<const link::Held> handles) override {
+        const typename State::Holding held{of_};
+        auto* const p = of_.program(program_);
+        if (!p || of_.ended) return false;
+        std::visit([&]<class M>(const M& each) {
+            if constexpr (requires { of_.take(*p, each, handles); }) of_.take(*p, each, handles);
+        }, message);
+        of_.compose();
+        return true;
+    }
+    std::optional<openhal::display::Message> hear(std::vector<link::Held>& handles) override {
+        const typename State::Holding held{of_};
+        auto* const p = of_.program(program_);
+        if (!p || p->out.empty()) return std::nullopt;
+        auto [next, with] = std::move(p->out.front());
+        p->out.pop_front();
+        handles = std::move(with);
+        return std::move(next);
+    }
+    bool over() const override {
+        const std::lock_guard held{of_.mutex};
+        const auto* const p = of_.program(program_);
+        return !p || (of_.ended && p->out.empty());
+    }
+
+private:
+    State&        of_;
+    std::uint64_t program_;
+};
+
+}  // namespace
+
+Desktop::Desktop(std::unique_ptr<State> state) : state_{std::move(state)} {}
+
+std::expected<std::unique_ptr<Desktop>, std::string> Desktop::upon(const osal::Raise& display, Options options) {
+    auto state = std::make_unique<State>(std::move(options));
+    auto below = display([of = state.get()] { of->ring(); });
+    if (!below) return std::unexpected(below.error());
+    state->below = *std::move(below);
+    const auto parts = state->below->parts();
+    const auto has = [&](std::string_view part) { return std::ranges::contains(parts, part); };
+    if (!has(input::part::input)) return std::unexpected("the displays' provider gives no input");
+    state->hosted = has(part::hosted), state->exchanges = has(part::exchange), state->methods = has(part::text);
+    state->drops = has(part::drop);
+    if (!state->hosted && !has(part::display)) return std::unexpected("the displays' provider has none to be asked for and none to be taken");
+    if (state->hosted) {
+        const auto& o = state->options;
+        state->screen = kAskedFor + 1;
+        state->below->say(Open{.display = state->screen, .title = o.title, .width = o.width, .height = o.height});
+    }
+    auto desktop = std::unique_ptr<Desktop>(new Desktop{std::move(state)});
+    // It is there once it has a size.
+    for (const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{10}; desktop->state_->width == 0;) {
+        if (!desktop->turn(std::chrono::milliseconds{100}) || std::chrono::steady_clock::now() > until) return std::unexpected("no display came");
+    }
+    return desktop;
+}
+
+Desktop::~Desktop() {
+    std::vector<std::unique_ptr<Program>> all;
+    {
+        const std::lock_guard held{state_->mutex};
+        state_->ended = true;
+        for (auto& [number, p] : state_->programs) p->end->shut();
+    }
+    // Each conversation ends by itself now; its place takes the lock as it goes.
+    for (;;) {
+        std::jthread thread;
+        {
+            const std::lock_guard held{state_->mutex};
+            const auto one = std::ranges::find_if(state_->programs, [](const auto& each) { return each.second->serves.joinable(); });
+            if (one == state_->programs.end()) break;
+            thread = std::move(one->second->serves);
+        }
+    }
+}
+
+std::uint64_t Desktop::admit(std::shared_ptr<osal::link::End> program, Run run) {
+    auto& state = *state_;
+    const State::Holding held{state};
+    const auto number = ++state.runs;
+    auto made = std::make_unique<Program>();
+    made->number = number, made->run = std::move(run), made->end = program;
+    if (state.keyboard_layout) State::tell(*made, *state.keyboard_layout);
+    State::tell(*made, input::Capabilities{.device = kKeyboard, .kinds = input::kind::keyboard});
+    if (state.clipboard) State::tell(*made, state.offer_of(*state.clipboard));
+    auto& kept = *(state.programs[number] = std::move(made));
+    kept.serves = std::jthread([&state, number, program = std::move(program), manner = osal::Manner{.confined = kept.run.confined, .parts = {}}]() mutable {
+        osal::serve(std::move(program), [&state, number](std::function<void()> woken) -> std::expected<std::unique_ptr<osal::Stage>, std::string> {
+            const std::lock_guard held{state.mutex};
+            auto* const p = state.program(number);
+            if (!p) return std::unexpected("the desktop is gone");
+            p->woken = std::move(woken);
+            return std::make_unique<Place<State>>(state, number);
+        }, manner);
+        // Nothing serves it any more, whether or not it ever had a place.
+        const std::lock_guard held{state.mutex};
+        if (auto* const p = state.program(number)) p->over = true;
+        ++state.version;
+        state.ring();
+    });
+    ++state.version;
+    return number;
+}
+
+bool Desktop::dismiss(std::uint64_t run) {
+    const std::lock_guard held{state_->mutex};
+    auto* const p = state_->program(run);
+    if (!p || p->over) return false;
+    p->end->shut();
+    return true;
+}
+
+bool Desktop::turn(std::chrono::nanoseconds most) {
+    auto& state = *state_;
+    {
+        std::unique_lock held{state.mutex_of_bell};
+        state.rung.wait_for(held, most, [&] { return state.bell; });
+        state.bell = false, state.woken = false;
+    }
+    std::vector<std::unique_ptr<Program>> gone;
+    {
+        const State::Holding held{state};
+        state.listen();
+        state.compose();
+        for (auto it = state.programs.begin(); it != state.programs.end();)
+            if (it->second->over && it->second->shapes.empty()) gone.push_back(std::move(it->second)), it = state.programs.erase(it);
+            else ++it;
+    }
+    gone.clear();                                                          // their threads are joined without the lock
+    const std::lock_guard held{state.mutex};
+    return !state.ended && !state.below->over();
+}
+
+void Desktop::wake() { state_->ring(true); }
+
+std::uint64_t Desktop::version() const {
+    const std::lock_guard held{state_->mutex};
+    return state_->version;
+}
+
+Facts Desktop::facts() const {
+    auto& state = *state_;
+    const std::lock_guard held{state.mutex};
+    Facts out{.version = state.version, .view = std::string(openwx::name(state.plane.view())), .camera = state.plane.camera(), .workspaces = {}, .windows = {}, .programs = {}};
+    for (const auto id : state.plane.workspaces()) {
+        const auto* const info = state.plane.workspace_info(id);
+        if (!info) continue;
+        out.workspaces.push_back({.id = id, .name = info->name, .rule = std::string(openwx::name(info->rule)), .at = {info->origin.x, info->origin.y, 0, 0},
+                                  .windows = state.plane.windows_in(id).size(), .current = id == state.plane.current()});
+    }
+    for (const auto& [number, p] : state.programs) {
+        out.programs.push_back({.run = number, .name = p->run.name, .actor = p->run.actor, .confined = p->run.confined});
+        for (const auto& s : p->shapes)
+            if (s.window)
+                out.windows.push_back({.id = s.window, .run = number, .title = s.title, .workspace = state.plane.workspace_of(s.window).value_or(0), .at = state.logical(s.around),
+                                       .width = s.logical_width, .height = s.logical_height, .shown = s.seen, .focused = state.plane.focused() == s.window,
+                                       .floating = state.plane.floating(s.window), .maximized = state.plane.maximized(s.window), .fullscreen = state.plane.fullscreen(s.window),
+                                       .put_away = (s.flags & dis::put_away) != 0, .frames = s.frames, .surfaces = state.surfaces_of(*p, s)});
+    }
+    std::ranges::sort(out.windows, {}, &Facts::Window::id);
+    return out;
+}
+
+bool Desktop::focus(WindowId window) {
+    const State::Holding held{*state_};
+    if (!state_->window(window).second) return false;
+    state_->reveal(window);
+    state_->ring();
+    return true;
+}
+bool Desktop::close(WindowId window) {
+    const State::Holding held{*state_};
+    const auto [p, s] = state_->window(window);
+    if (!s) return false;
+    state_->tell(*p, Asked{s->display});
+    return true;
+}
+bool Desktop::put_away(WindowId window, bool away) {
+    return state_->does(window, [&](Program&, Shape& s) { state_->away(s, away); });
+}
+bool Desktop::move_to(WindowId window, int workspace) {
+    return state_->does(window, [&](Program&, Shape&) { workspace > 0 ? state_->plane.send_to(window, workspace) : state_->plane.to_wuxian(window); });
+}
+bool Desktop::maximize(WindowId window, bool on) {
+    return state_->does(window, [&](Program&, Shape&) {
+        if (state_->plane.maximized(window) != on) state_->plane.toggle_maximized(window);
+    });
+}
+bool Desktop::place(WindowId window, const layout::Rect& at) {
+    const State::Holding held{*state_};
+    if (!state_->window(window).second || !state_->resizes(window) || at.width < 1 || at.height < 1) return false;
+    state_->plane.place(window, at);
+    state_->arranged();
+    state_->ring();
+    return true;
+}
+bool Desktop::fullscreen(WindowId window, bool on) {
+    return state_->does(window, [&](Program&, Shape&) { state_->plane.set_fullscreen(window, on); });
+}
+bool Desktop::show(int workspace) {
+    return state_->does([&] { return workspace >= 1 && workspace <= state_->options.layout.max_workspaces && (state_->plane.show(workspace), true); });
+}
+bool Desktop::step_back(bool wuxian) {
+    return state_->does([&] {
+        const auto to = wuxian ? layout::View::wuxian : layout::View::workspace;
+        return state_->plane.view() != to && (state_->plane.set_view(to), true);
+    });
+}
+bool Desktop::show_all() {
+    return state_->does([&] { return state_->plane.set_view(layout::View::wuxian), state_->plane.show_all(), true; });
+}
+bool Desktop::look(const layout::Camera& camera) {
+    return state_->does([&] { return state_->plane.look(camera), true; });
+}
+bool Desktop::rename(int workspace, std::string name) {
+    return state_->does([&] { return state_->plane.workspace_info(workspace) && (state_->plane.rename(workspace, std::move(name)), true); });
+}
+bool Desktop::rule(int workspace, layout::Rule rule) {
+    return state_->does([&] { return state_->plane.workspace_info(workspace) && (state_->plane.set_rule(workspace, rule), true); });
+}
+
+void Desktop::points(double x, double y) {
+    const State::Holding held{*state_};
+    state_->moves(state_->pixels(x), state_->pixels(y), now(), true);
+    state_->compose();
+}
+void Desktop::presses(std::uint32_t button, bool down) {
+    const State::Holding held{*state_};
+    state_->presses(static_cast<std::uint16_t>(button), down, now());
+    state_->compose();
+}
+void Desktop::strikes(std::uint32_t code, bool down) {
+    const State::Holding held{*state_};
+    state_->typed(static_cast<std::uint16_t>(code), down ? 1 : 0, now());
+    state_->compose();
+}
+
+}  // namespace odesk
