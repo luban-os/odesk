@@ -6,6 +6,10 @@
 members = ["modules/openwx", "modules/base", "modules/layout", "modules/compositor", "modules/window", "modules/opensal-wlr",
            "modules/cursor", "modules/cursor/tool", "modules/tray", "modules/core", "modules/agent", "modules/letters", "apps/xdesk", "apps/odesk"]
 
+# Windows' kernel layer: the commit ohal names, for the whole graph, which other packages ask for by version.
+[workspace.dependencies]
+mcpplibs.openkal-windows = { git = "https://github.com/openkal-org/openkal-windows.git", rev = "22b8d0c1ea6a503556b52e9049295235e2e6d78e", override = true }
+
 [workspace.toolchain]
 default = "gcc@16.1.0"
 macos   = "llvm@23.1.3"
