@@ -15,8 +15,8 @@ odesk.agent         = { path = "../../modules/agent" }
 odesk.client        = { path = "../../modules/client" }
 odesk.core          = { path = "../../modules/core" }
 odesk.letters       = { path = "../../modules/letters" }
-osal.server         = { git = "https://github.com/luban-os/osal.git", rev = "6ebb18c6bcace101ebd708db971973e7a82712ee" }
-mcpplibs.os         = "0.4.24"
+osal.server         = { git = "https://github.com/luban-os/osal.git", rev = "9d35fe1f081c84efc6066d310fdc8d20a00ab2f6" }
+mcpplibs.os         = "0.4.27"
 mcpplibs.cmdline    = "0.7.0"
 nlohmann.json       = "3.12.0"
 openlifa.openas     = "0.2.8"

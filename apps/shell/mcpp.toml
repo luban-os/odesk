@@ -32,7 +32,7 @@ mlibs.i18n.cldr   = { git = "https://github.com/meng-engine/mlibs", rev = "be0aa
 mlibs.layout      = { git = "https://github.com/meng-engine/mlibs", rev = "be0aa312b283c04688712839196469b274e3573e" }
 mlibs.utils       = { git = "https://github.com/meng-engine/mlibs", rev = "be0aa312b283c04688712839196469b274e3573e" }
 openlifa.openas   = "0.2.8"
-mcpplibs.os       = "0.4.24"
+mcpplibs.os       = "0.4.27"
 mcpplibs.cmdline  = "0.7.0"
 
 [test]

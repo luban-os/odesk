@@ -22,12 +22,12 @@ meng.agent       = { git = "https://github.com/meng-engine/magent.git", rev = "f
 mlibs.json       = { git = "https://github.com/meng-engine/mlibs", rev = "be0aa312b283c04688712839196469b274e3573e" }  # the commit magent names
 openlifa.openas  = "0.2.8"
 openlifa.opensal = "0.8.1"
-osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "6ebb18c6bcace101ebd708db971973e7a82712ee" }
+osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "9d35fe1f081c84efc6066d310fdc8d20a00ab2f6" }
 
 [test]
 programs = "directory"
 
 [dev-dependencies]
-osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "6ebb18c6bcace101ebd708db971973e7a82712ee" }
+osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "9d35fe1f081c84efc6066d310fdc8d20a00ab2f6" }
 nlohmann.json    = "3.12.0"
 mcpplibs.mtest   = "0.11.6"

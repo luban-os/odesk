@@ -24,7 +24,7 @@ kind = "lib"
 
 [dependencies]
 xdesk-base   = { path = "../base" }
-mcpplibs.os = "0.4.24"
+mcpplibs.os = "0.4.27"
 luban.i18n = { git = "https://github.com/luban-os/base.git", rev = "f271d81179af81d887631957d108695c8603bfc0" }
 xdesk-layout = { path = "../layout" }
 opensal.opensal    = { git = "https://github.com/luban-os/base.git", rev = "f271d81179af81d887631957d108695c8603bfc0" }
