@@ -13,17 +13,20 @@ namespace odesk::agent {
 namespace {
 
 struct Asks { std::string_view operation, text; };    // `{window}`, `{program}`, … : a parameter of the request, by its name where it has one
+struct Hand { std::string_view points, presses, more, keys, writes, left, right, middle, between; };    // what is done as by a hand, step by step
 struct Tongue {
     std::string_view      begins;                     // of a locale
     Phrases               phrases;
     std::string_view      quote, says, irreversible, external, reversible, saw, ends, allowed, refused, installs, signed_by, no_application;
     std::string_view      within;                     // a request of a program's own: which program, what it says of it
+    Hand                  hand;
     std::vector<Asks>     asks;                       // the desktop's operations, and those of its interface
 };
 const std::array<Tongue, 2>& tongues() {
     static const std::array<Tongue, 2> all{{
         {"zh", {.stops = "停止 Agent", .goes_on = "让 Agent 继续", .asks = "{} 请求", .yes = "允许这一次", .no = "不允许"}, "「{}」", "{0} 的理由：{1}", "做了之后不能撤回。", "它做了什么，桌面不知道，也不能撤回。", "做了之后可以撤回。", "{0} 看了你指着的东西：{1}", "「{0}」意外退出了", "允许了 {0}：{1}", "没有允许 {0}：{1}", "安装应用 {0} {1}", "签名者 {0}", "它不是可以安装的应用：{0}",
          "在 {0} 里：{1}",
+         {.points = "指到 ({0}, {1})", .presses = "按{0}", .more = "按{0} {1} 次", .keys = "按 {0}", .writes = "写入 {0}", .left = "左键", .right = "右键", .middle = "中键", .between = "，"},
          {
              {"desktop.close", "关闭窗口 {window}"},
              {"desktop.dismiss", "让程序 {program} 离开，连同它的窗口"},
@@ -57,6 +60,7 @@ const std::array<Tongue, 2>& tongues() {
          }},
         {"", {}, "“{}”", "{0} says why: {1}", "Once done it cannot be taken back.", "What it does is not known to the desktop, and cannot be taken back.", "It can be taken back.", "{0} looked at what you point at: {1}", "“{0}” ended unexpectedly", "Allowed {0}: {1}", "Did not allow {0}: {1}", "Install the application {0} {1}", "Signed by {0}", "It is no application that can be installed: {0}",
          "In {0}: {1}",
+         {.points = "point at ({0}, {1})", .presses = "press the {0} button", .more = "press the {0} button {1} times", .keys = "press {0}", .writes = "write {0}", .left = "left", .right = "right", .middle = "middle", .between = ", "},
          {
              {"desktop.close", "Close the window {window}"},
              {"desktop.dismiss", "Let the program {program} go, and its windows with it"},
@@ -116,6 +120,26 @@ std::string shortened(std::string_view text, std::size_t most = 300) {
 constexpr std::size_t kName = 80;                         // of a title: it says which one, and is a program's own
 constexpr std::size_t kReadWhole = 1000;                  // a question a person reads whole, bytes
 
+// What is done as by a hand (`does` of `desktop.input`), each step in words.
+std::string steps_of(const mlibs::json::Node& does, const Tongue& tongue) {
+    std::string out;
+    for (const auto& one : does.items()) {
+        const auto  number = [&](std::size_t at) { return std::format("{:.6g}", one["point"][at].number().value_or(0)); };
+        const auto& hand = tongue.hand;
+        std::string step;
+        if (one["point"]) step = said(hand.points, number(0), number(1));
+        else if (const auto button = one["press"].text()) {
+            const auto of = *button == "right" ? hand.right : *button == "middle" ? hand.middle : hand.left;
+            const auto times = one["times"].integer().value_or(1);
+            step = times > 1 ? said(hand.more, of, times) : said(hand.presses, of);
+        } else if (const auto key = one["key"].text()) step = said(hand.keys, plain(*key));
+        else if (const auto text = one["text"].text()) step = said(hand.writes, said(tongue.quote, plain(*text)));
+        else step = plain(one.dump());
+        out += (out.empty() ? std::string{} : std::string(hand.between)) + step;
+    }
+    return out;
+}
+
 // What an edit of the interface is of: its parts, not their files (`bar, find`).
 std::string parts_of(const mlibs::json::Node& edit) {
     std::vector<std::string> paths{std::string(edit["path"].text().value_or(""))}, parts;
@@ -142,6 +166,7 @@ std::optional<std::string> words_of(std::string_view operation, std::string_view
         if (key == "parts") return asked ? parts_of(asked->root()) : std::string{};
         const auto value = asked ? asked->root()[key] : mlibs::json::Node{};
         if (!value) return key == "window" ? said(tongue.quote, "…") : std::string{};
+        if (key == "does") return whole ? steps_of(value, tongue) : shortened(steps_of(value, tongue));
         const auto number = value.integer();
         if (key == "window" && number)
             if (const auto it = std::ranges::find(facts.windows, static_cast<WindowId>(*number), &Facts::Window::id); it != facts.windows.end()) return said(tongue.quote, shortened(it->title, kName));

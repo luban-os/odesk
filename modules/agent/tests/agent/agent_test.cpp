@@ -606,9 +606,11 @@ UTest Agent__AQuestionIsSaidSoThatOneCanDecide{"Agent.AQuestionIsSaidSoThatOneCa
     expect(asked("desktop.dismiss", openas::Effect::irreversible, R"({"op":"desktop.dismiss","program":1})", "zh_CN.UTF-8").what == "让程序 「notes」 离开，连同它的窗口");
     expect(asked("other.thing", openas::Effect::external, R"({"op":"other.thing","of":"it"})", "fr").what.contains("\"of\":\"it\"")) << "what it has no words for is said as it was asked";
     // What is asked for is there to its end, on one line and in the order it is written.
-    const auto hand = asked("desktop.input", openas::Effect::external, std::format(R"({{"op":"desktop.input","window":3,"does":["{}\nenter\u202e"]}})", std::string(400, 'a')), "en");
-    expect(hand.what.contains("enter\"]") && !hand.what.contains('\n') && !hand.what.contains("\u202e") && odesk::agent::read_whole(hand)) << hand.what;
-    expect(!odesk::agent::read_whole(asked("desktop.input", openas::Effect::external, std::format(R"({{"op":"desktop.input","window":3,"does":["{}"]}})", std::string(4000, 'a')), "en")));
+    const auto hand = asked("desktop.input", openas::Effect::external, std::format(R"({{"op":"desktop.input","window":3,"does":[{{"point":[40,30.5]}},{{"press":"left","times":2}},{{"text":"{}\nend\u202e"}},{{"key":"Enter"}}]}})", std::string(400, 'a')), "en");
+    expect(hand.what.starts_with("Use “A letter” as your hand would: point at (40, 30.5), press the left button 2 times, write “aaa") && hand.what.ends_with(" end”, press Enter")) << hand.what;
+    expect(!hand.what.contains('\n') && !hand.what.contains("\u202e") && odesk::agent::read_whole(hand)) << hand.what;
+    expect(asked("desktop.input", openas::Effect::external, R"({"op":"desktop.input","window":3,"does":[{"point":[4,3]},{"press":"right"},{"text":"你好"},{"key":"Ctrl+S"}]})", "zh_CN").what == "像你的手一样操作 「A letter」：指到 (4, 3)，按右键，写入 「你好」，按 Ctrl+S");
+    expect(!odesk::agent::read_whole(asked("desktop.input", openas::Effect::external, std::format(R"({{"op":"desktop.input","window":3,"does":[{{"text":"{}"}}]}})", std::string(4000, 'a')), "en")));
     // An application is asked about by what it is and who signed it, not by what somebody called the file.
     const odesk::agent::Offered notes{.name = "notes", .version = "0.2.0", .publisher = "3ee2a8a7283cb2fd728943", .digest = {}};
     const auto install = odesk::agent::question_of(asked("desktop.install", openas::Effect::reversible, R"({"op":"desktop.install","file":"holiday.bundle"})", "en"), notes, "en");
