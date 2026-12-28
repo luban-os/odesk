@@ -20,7 +20,7 @@ export default defineOps({
   operations: [
     {
       name: "interface.present",
-      effect: "reversible",
+      effect: "read",
       summary: "Where windows are drawn now: every one that is not where the facts of `version` say; the others are there",
       params: [
         { name: "version", type: "integer", doc: "the facts it was drawn from" },
@@ -28,7 +28,6 @@ export default defineOps({
       ],
       result: "json",
       cost: "instant",
-      undo: "none: the next one takes its place, and none stays when the interface ends",
       examples: [{ op: "interface.present", version: 0, windows: [] }],
     },
     {

@@ -70,6 +70,10 @@ struct Facts {
     std::string            view;                      // "workspace" or "wuxian"
     layout::Camera         camera;
     layout::Size           screen;                    // logical pixels
+    layout::Rect           trusted;                   // what the desktop keeps of it for what it says itself: nobody else draws there
+    bool                   stopped { false };         // the agents are, by the person
+    std::size_t            waiting { 0 };             // questions that wait for them
+    std::uint64_t          log { 0 };                 // the last that was put on record (`Desktop::logged`)
     std::vector<Workspace> workspaces;
     std::vector<Window>    windows;
     std::vector<Program>   programs;
@@ -95,6 +99,35 @@ struct Style {
     std::uint32_t ground { 0xff16181d }, space { 0xff1f232b }, title { 0xff2a2f3a }, title_focused { 0xff3d5a8c }, ink { 0xffa3aab8 }, ink_focused { 0xffe6e9ef }, edge { 0xff4a5160 }, close { 0xffa3aab8 };
 };
 
+// What the desktop says to its person itself, over everything and out of everybody else's reach (odesk.trusted): the
+// questions of who waits for an answer, and whether agents work here, whom a person can stop.
+struct Question {
+    std::uint64_t number { 0 };                       // whoever put it has it by this
+    std::string   who, what, why;                     // who asks, what for, and why it is asked about
+    std::vector<std::string> choices;                 // what a person can answer; none: no, and yes
+    bool operator==(const Question&) const = default;
+};
+struct Trusted {
+    std::vector<Question> questions;                  // the first is the one that is shown
+    std::uint32_t         agents { 0 };               // that work here
+    std::string           note;                       // a short word beside the strip's own: who read what the person points at
+    bool                  stopped { false };
+    bool operator==(const Trusted&) const = default;
+};
+// What a person said to it with their own hand.
+struct Said {
+    enum class What : std::uint8_t { answer, stop, go_on } what { What::answer };
+    std::uint64_t question { 0 };
+    std::size_t   choice { 0 };                       // of its choices; of no and yes, 1 is yes
+    bool operator==(const Said&) const = default;
+};
+// Its words, in the language of the person.
+struct Phrases {
+    std::string stops { "Stop agents" }, goes_on { "Let agents go on" };
+    std::string asks { "{} asks" };                   // `{}`: who
+    std::string yes { "Allow once" }, no { "Refuse" };
+};
+
 class Desktop {
 public:
     struct Options {
@@ -103,6 +136,7 @@ public:
         layout::Options layout;
         Writes          writes;                       // none: small Latin letters
         Style           style;
+        Phrases         phrases;
     };
     // Upon a display that is asked for, where the system beneath has windows, and otherwise upon the first it has to be taken.
     static std::expected<std::unique_ptr<Desktop>, std::string> upon(const osal::Raise& display, Options options);
@@ -162,6 +196,20 @@ public:
     void room(const layout::Insets& kept);
     void style(const Style& style);
     Style style() const;
+
+    // What stands over everything. A press upon it counts where a person's own device made it and moved the pointer there,
+    // and half a second after a question came: nobody answers one by a press that was meant for something else.
+    void              trusted(Trusted says);
+    std::vector<Said> said();                         // since it was last asked; `turn` ends when there is something
+    // Something was put on record, whose number this is: whoever waits for what is other is told.
+    void              logged(std::uint64_t last);
+    // What the person points at, where their own hand put the pointer last, and is typed to.
+    struct Pointed {
+        WindowId      window { 0 }, typed_to { 0 };
+        std::uint32_t surface { 0 };                  // by its program's number
+        double        x { 0 }, y { 0 };               // in it, logical pixels; of the screen where it is no window
+    };
+    Pointed           pointed() const;
 
     // A person's hand upon it, by a program: a check, or one that uses the desktop as a person does. Logical pixels.
     void points(double x, double y);

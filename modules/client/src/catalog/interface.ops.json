@@ -4,7 +4,7 @@
   "product": "interface",
   "doc": "The desktop's interface: a program that draws a layer beneath the windows and one above, and says where windows are drawn while they move. The windows' pictures are the desktop's to put there; what is on the desktop is the subject `desktop`.",
   "tools": [
-    {"name": "interface.present", "description": "Where windows are drawn now: every one that is not where the facts of `version` say; the others are there", "effect": "reversible", "person": false, "delegated": false, "cost": "instant", "undo": "none: the next one takes its place, and none stays when the interface ends", "undoable": false, "cancellable": false, "result": "json",
+    {"name": "interface.present", "description": "Where windows are drawn now: every one that is not where the facts of `version` say; the others are there", "effect": "read", "person": false, "delegated": false, "cost": "instant", "undo": "", "undoable": false, "cancellable": false, "result": "json",
      "examples": [{"op":"interface.present","version":0,"windows":[]}],
      "inputSchema": {"type": "object", "properties": {"version": {"type": "integer", "description": "the facts it was drawn from"}, "windows": {"description": "each [window, x, y, width, height, opacity], logical pixels of the screen, a title with it"}}, "required": ["version", "windows"]}},
     {"name": "interface.room", "description": "What of the screen the interface keeps for itself, a bar's height: windows are arranged beside it, but one that is fullscreen", "effect": "reversible", "person": false, "delegated": false, "cost": "instant", "undo": "none: said again with what was kept before; nothing is when the interface ends", "undoable": false, "cancellable": false, "result": "json",

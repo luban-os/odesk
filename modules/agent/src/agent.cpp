@@ -52,10 +52,11 @@ std::string json(const Facts& facts) {
     const auto        current = std::ranges::find(facts.workspaces, true, &Facts::Workspace::current);
     const auto        front = std::ranges::find(facts.windows, true, &Window::focused);
     const auto* const program = front == facts.windows.end() ? nullptr : program_of(facts, front->run);
-    return std::format(R"({{"version":{},"view":"{}","screen":[{},{}],"camera":[{},{},{}],"current":{},"front":{},"workspaces":{},"windows":{},"programs":{},"places":{}}})", facts.version, facts.view, number(facts.screen.width), number(facts.screen.height), number(facts.camera.at.x),
+    return std::format(R"({{"version":{},"view":"{}","screen":[{},{}],"camera":[{},{},{}],"current":{},"front":{},"trusted":{},"stopped":{},"waiting":{},"log":{},"workspaces":{},"windows":{},"programs":{},"places":{}}})", facts.version, facts.view, number(facts.screen.width), number(facts.screen.height), number(facts.camera.at.x),
                        number(facts.camera.at.y), number(facts.camera.zoom), current == facts.workspaces.end() ? 0 : current->id,
                        front == facts.windows.end() ? R"({"window":0,"title":"","program":""})"
                                                     : std::format(R"({{"window":{},"title":{},"program":{}}})", front->id, json_text(front->title), json_text(program ? program->name : "")),
+                       rect(facts.trusted), facts.stopped, facts.waiting, facts.log,
                        listed(facts.workspaces, [](const Facts::Workspace& w) {
                            return std::format(R"({{"workspace":{},"name":{},"rule":"{}","windows":{},"at":{},"current":{}}})", w.id, json_text(w.name), w.rule, w.windows, rect(w.at), w.current);
                        }),
@@ -118,7 +119,7 @@ kernel::Card card() {
 
 }  // namespace
 
-DesktopSubject::DesktopSubject(Desktop& desktop) : Carded{card()}, desktop_{desktop} {}
+DesktopSubject::DesktopSubject(Desktop& desktop, Oversight* oversight) : Carded{card()}, desktop_{desktop}, oversight_{oversight} {}
 
 std::uint64_t DesktopSubject::state_hash() const { return desktop_.version(); }
 
@@ -267,6 +268,40 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
         if (run <= 0 || !desktop_.dismiss(static_cast<std::uint64_t>(run))) return answer.fail(openas::error_code::not_found, std::format("there is no program {}", run));
         return done(std::format("program/{}", run), "", "", "");
     }
+    if (operation == "desktop.pointed") {
+        if (!oversight_ || !oversight_->may_see(request.actor))
+            return answer.fail(openas::error_code::refused, "what the person points at is for an agent that administers the desktop or owns it: ask the person which one they mean", openas::exit_code::failed,
+                               R"([{"why":"let them choose","request":{"op":"desktop.ask","text":"Which one do you mean?","choices":["…","…"]}}])");
+        const auto why = request["why"].text().value_or("");
+        if (why.empty()) return wrong("`why` says what it is needed for: the person reads it");
+        oversight_->saw(request.actor, why);
+        const auto        at = desktop_.pointed();
+        const auto        titled = [&](WindowId of) {
+            const auto it = std::ranges::find(facts.windows, of, &Window::id);
+            return it == facts.windows.end() ? std::string("null") : json(facts, *it);
+        };
+        answer.data(std::format(R"({{"window":{},"surface":{},"at":[{},{}],"typed_to":{}}})", titled(at.window), at.surface, number(at.x), number(at.y), at.typed_to));
+        return answer.result();
+    }
+    if (operation == "desktop.ask") {
+        const auto text = request["text"].text().value_or("");
+        std::vector<std::string> choices;
+        for (const auto& each : request["choices"].items())
+            if (const auto said = each.text(); said && !said->empty()) choices.push_back(*said);
+        if (text.empty() || text.size() > 2000) return wrong("`text` is the question, at most 2000 bytes");
+        if (choices.size() < 2 || choices.size() > 5 || choices.size() != request["choices"].size()) return wrong("`choices` are two to five answers");
+        if (!oversight_) return answer.fail(openas::error_code::not_found, "nobody is there to be asked");
+        const auto most = std::clamp(request["most"].number().value_or(600), 1.0, 3600.0);
+        return oversight_->ask({.actor = request.actor, .text = text, .why = request["why"].text().value_or(""), .choices = std::move(choices),
+                                .until = std::chrono::steady_clock::now() + std::chrono::milliseconds{std::llround(most * 1e3)}, .answer = answer.later()});
+    }
+    if (operation == "desktop.stop" || operation == "desktop.go_on") {
+        if (!oversight_) return answer.fail(openas::error_code::not_found, "no agent works here");
+        const bool stops = operation == "desktop.stop";
+        if (!stops && !request.persons_own()) return answer.fail(openas::error_code::refused, "the person who stopped the agents says when they go on");
+        if (oversight_->stopped() != stops) oversight_->stop(stops, openas::short_form(request.actor));
+        return done("", "stopped", stops ? "true" : "false", {});
+    }
     if (operation == "desktop.input") {
         const auto does = request["does"];
         // All of it is read before any is done.
@@ -369,7 +404,7 @@ void InterfaceSubject::operate(std::string_view operation, const Request& reques
             const auto part = std::ranges::find(parts, name, &std::pair<std::string_view, std::uint32_t*>::first);
             const auto said = value.text().value_or("");
             std::uint32_t colour = 0;
-            const auto    digits = said.starts_with('#') ? said.substr(1) : std::string_view{};
+            const auto    digits = said.starts_with('#') ? std::string_view(said).substr(1) : std::string_view{};
             const auto [end, bad] = std::from_chars(digits.data(), digits.data() + digits.size(), colour, 16);
             if (part == parts.end() || digits.size() != 6 || bad != std::errc{} || end != digits.data() + digits.size()) return wrong(std::format("`{}` is no part with a colour \"#rrggbb\"", name));
             *part->second = 0xff000000 | colour;

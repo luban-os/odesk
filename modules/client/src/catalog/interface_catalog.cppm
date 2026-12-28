@@ -41,7 +41,7 @@ inline constexpr std::array<std::string_view, 1> examples_interface_style{{
 
 // The desktop's interface: a program that draws a layer beneath the windows and one above, and says where windows are drawn while they move. The windows' pictures are the desktop's to put there; what is on the desktop is the subject `desktop`.
 inline constexpr std::array<meng::agent::control::CatalogEntry, 4> catalog{{
-    {{"interface.present", openas::Effect::reversible, false}, "Where windows are drawn now: every one that is not where the facts of `version` say; the others are there", parameters_interface_present, "json", meng::agent::control::Cost::instant, "none: the next one takes its place, and none stays when the interface ends", false, false, false, examples_interface_present},
+    {{"interface.present", openas::Effect::read, false}, "Where windows are drawn now: every one that is not where the facts of `version` say; the others are there", parameters_interface_present, "json", meng::agent::control::Cost::instant, "", false, false, false, examples_interface_present},
     {{"interface.room", openas::Effect::reversible, false}, "What of the screen the interface keeps for itself, a bar's height: windows are arranged beside it, but one that is fullscreen", parameters_interface_room, "json", meng::agent::control::Cost::instant, "none: said again with what was kept before; nothing is when the interface ends", false, false, false, examples_interface_room},
     {{"interface.type", openas::Effect::reversible, false}, "The interface is typed to, for what it shows a person writes in; or no longer, and who was typed to is again. Super and the space bar say so too, and it is given that stroke", parameters_interface_type, "json", meng::agent::control::Cost::instant, "the same with the other", false, false, false, examples_interface_type},
     {{"interface.style", openas::Effect::reversible, false}, "The colours of what the desktop draws by itself: titles, edges, the ground where the interface is not", parameters_interface_style, "json", meng::agent::control::Cost::instant, "none: said again with the colours before", false, false, false, examples_interface_style},
@@ -59,13 +59,13 @@ inline constexpr meng::agent::control::Guide guide{"The desktop's interface: a p
 // The listing (interface.ops.json), as written beside this file, after its mark (mlibs.apart: data a page
 // carries apart until it is first read — a reader asks for it through mlibs::apart::present).
 namespace odesk::interface_catalog::carried {
-inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "3301\0" "" R"listing({
+inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "3221\0" "" R"listing({
   "kind": "omui.ops",
   "version": 2,
   "product": "interface",
   "doc": "The desktop's interface: a program that draws a layer beneath the windows and one above, and says where windows are drawn while they move. The windows' pictures are the desktop's to put there; what is on the desktop is the subject `desktop`.",
   "tools": [
-    {"name": "interface.present", "description": "Where windows are drawn now: every one that is not where the facts of `version` say; the others are there", "effect": "reversible", "person": false, "delegated": false, "cost": "instant", "undo": "none: the next one takes its place, and none stays when the interface ends", "undoable": false, "cancellable": false, "result": "json",
+    {"name": "interface.present", "description": "Where windows are drawn now: every one that is not where the facts of `version` say; the others are there", "effect": "read", "person": false, "delegated": false, "cost": "instant", "undo": "", "undoable": false, "cancellable": false, "result": "json",
      "examples": [{"op":"interface.present","version":0,"windows":[]}],
      "inputSchema": {"type": "object", "properties": {"version": {"type": "integer", "description": "the facts it was drawn from"}, "windows": {"description": "each [window, x, y, width, height, opacity], logical pixels of the screen, a title with it"}}, "required": ["version", "windows"]}},
     {"name": "interface.room", "description": "What of the screen the interface keeps for itself, a bar's height: windows are arranged beside it, but one that is fullscreen", "effect": "reversible", "person": false, "delegated": false, "cost": "instant", "undo": "none: said again with what was kept before; nothing is when the interface ends", "undoable": false, "cancellable": false, "result": "json",
@@ -89,5 +89,5 @@ inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "3301\0" "" R"lis
 }  // namespace odesk::interface_catalog::carried
 
 export namespace odesk::interface_catalog {
-inline constexpr std::string_view listing{carried::listing + 22, 3301};
+inline constexpr std::string_view listing{carried::listing + 22, 3221};
 }  // namespace odesk::interface_catalog

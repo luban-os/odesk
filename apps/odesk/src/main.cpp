@@ -69,13 +69,20 @@ int runs(Words words, std::string_view who) {
 
 // ── a desktop ──
 
+// The person's language, as the session says it: "zh_CN.UTF-8".
+std::string language() {
+    for (const auto* name : {"LC_ALL", "LC_MESSAGES", "LANG"})
+        if (auto value = os::env::get(name); value && !value->empty()) return *std::move(value);
+    return "en";
+}
+
 mcpplibs::cmdline::App desktop_words() {
     using mcpplibs::cmdline::App, mcpplibs::cmdline::Option;
     return App("odesk")
         .description("A desktop for people and agents: several programs upon one plane. `odesk run PROGRAM` starts one upon it; every operation of `odesk describe desktop` is a command of the one that runs")
         .option(Option("monitors").help("a screen of the machine's own, where no other system shows windows"))
-        .option(Option("agent").takes_value().multiple().value_name("NAME").help("an agent that works at this desktop: it asks and its programs come in by this name"))
-        .option(Option("level").takes_value().value_name("LEVEL").help("what agents may do unasked: `observe`, `propose`, `edit` (the default) or `open`"))
+        .option(Option("agent").takes_value().multiple().value_name("NAME[:ROLE]").help("an agent that works at this desktop: it asks and its programs come in by this name; its role is `ordinary`, `observer`, `admin` or `owner`"))
+        .option(Option("level").takes_value().value_name("LEVEL").help("what an ordinary agent may do unasked: `observe`, `propose`, `edit` (the default) or `open`"))
         .option(Option("interface").takes_value().value_name("PROGRAM").help("the program that draws the desktop's interface: `odesk-shell` beside this one where it is there"))
         .option(Option("plain").help("no interface: the desktop as it draws itself"))
         .option(Option("rule").takes_value().value_name("RULE").help("how a workspace arranges its windows: `tile` (the default) or `stack`"));
@@ -127,6 +134,8 @@ int desktop(int count, char** given) {
 
     odesk::Desktop::Options options;
     options.writes = odesk::letters();
+    const auto locale = language();
+    options.phrases = odesk::agent::phrases_in(locale);
     if (const auto rule = said.value("rule")) {
         const auto known = openwx::rule_named(*rule);
         if (!known) return refuses(std::format("there is no rule `{}`: `tile` or `stack`", *rule), 2);
@@ -145,16 +154,20 @@ int desktop(int count, char** given) {
     auto& desktop = **made;
 
     // The person, and each agent: a place its programs come in at, and one it asks at.
-    const odesk::agent::Books books;
-    const auto access = odesk::agent::access(*level);
+    odesk::agent::Oversight oversight{desktop, *level, locale};
     std::vector<std::unique_ptr<odesk::agent::Served>> served;
-    std::vector<std::string> names{std::string(kPerson)};
-    names.append_range(said.option_or_empty("agent").values);
-    for (const auto& name : names) {
+    std::vector<std::pair<std::string, odesk::agent::Role>> names{{std::string(kPerson), {}}};
+    for (const auto& each : said.option_or_empty("agent").values) {
+        const auto cut = each.find(':');
+        const auto role = cut == each.npos ? std::optional{odesk::agent::Role::ordinary} : odesk::agent::role_named(std::string_view(each).substr(cut + 1));
+        if (!role) return refuses(std::format("`{}`: a role is `ordinary`, `observer`, `admin` or `owner`", each), 2);
+        names.emplace_back(each.substr(0, cut), *role);
+    }
+    for (const auto& [name, role] : names) {
         const bool person = name == kPerson;
         const openas::Actor actor{person ? openas::Kind::person : openas::Kind::agent, person ? std::string() : name, {}};
         if (const auto listens = desktop.listen(folder / os::fs::from_utf8(name), {.name = name, .actor = person ? std::string() : "agent:" + name, .confined = {}}); !listens) return refuses(listens.error());
-        served.push_back(std::make_unique<odesk::agent::Served>(desktop, endpoint_of(name), actor, access, books));
+        served.push_back(std::make_unique<odesk::agent::Served>(oversight, endpoint_of(name), actor, role));
         if (const auto started = served.back()->start(); !started) return refuses(started.error());
         std::cout << std::format("{}: OPENSAL=local:{}, endpoint {}", name, os::fs::utf8(folder / os::fs::from_utf8(name)), endpoint_of(name)) << std::endl;
     }
@@ -167,7 +180,7 @@ int desktop(int count, char** given) {
             const auto at = folder / kInterface;
             const auto endpoint = endpoint_of(kInterface);
             if (const auto listens = desktop.listen(at, {.name = std::string(kInterface), .actor = {}, .confined = {}, .shell = true}); !listens) return refuses(listens.error());
-            served.push_back(std::make_unique<odesk::agent::Served>(desktop, endpoint, openas::Actor{openas::Kind::person, {}, {}}, access, books, true));
+            served.push_back(std::make_unique<odesk::agent::Served>(oversight, endpoint, openas::Actor{openas::Kind::person, {}, {}}, odesk::agent::Role::ordinary, true));
             if (const auto started = served.back()->start(); !started) return refuses(started.error());
             interface = std::make_unique<Interface>(program, os::fs::utf8(at), endpoint);
         }
@@ -180,6 +193,7 @@ int desktop(int count, char** given) {
             each->pump();
             if (const auto due = each->next(); due && (!next || *due < *next)) next = due;
         }
+        if (const auto due = oversight.look(); due && (!next || *due < *next)) next = due;
     }
 }
 

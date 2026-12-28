@@ -512,3 +512,64 @@ UTest Desktop__AnInterfaceLiesBeneathAndAboveTheWindows{"Desktop.AnInterfaceLies
     shown(200, 300, 0xffff0000);
     expect(sooner([&] { return colour(700, 600) != 0xff0000ff && colour(700, 20) != 0xff00ff00; }));
 }};
+
+UTest Desktop__WhatTheDesktopSaysItselfIsOutOfEverybodysReach{"Desktop.WhatTheDesktopSaysItselfIsOutOfEverybodysReach", tag{"desktop"}, [] {
+    using What = odesk::Said::What;
+    const auto one = room();
+    auto&      desktop = *one->desktop;
+    Desk       notes{one, {.name = "notes", .actor = "agent:ada", .confined = {}}};
+    paints(notes, 1, window(notes, {.surface = 1, .title = "Notes", .width = 400, .height = 300}), 0xffff0000, 1);
+    expect(desktop.facts().trusted == Rect{}) << "where no agent works there is nothing to say";
+    desktop.trusted({.questions = {}, .agents = 1});
+    const auto strip = desktop.facts().trusted;
+    expect(strip.x == 0 && strip.y == 0 && strip.width > 40 && strip.height == 30);
+    const auto press = [&](double x, double y) {
+        const auto own = one->own();
+        one->person.points(own, x, y), one->person.presses(own, button::left, true), one->person.presses(own, button::left, false);
+    };
+    const auto heard = [&]() -> std::vector<odesk::Said> {
+        std::vector<odesk::Said> all;
+        sooner([&] { return !(all = desktop.said()).empty(); });
+        return all;
+    };
+    press(10, 15);
+    expect(heard() == std::vector{odesk::Said{.what = What::stop}});
+    desktop.trusted({.questions = {}, .agents = 1, .stopped = true});
+    press(10, 15);
+    expect(heard() == std::vector{odesk::Said{.what = What::go_on}});
+
+    // A question: its no and its yes, found by where the card is drawn.
+    desktop.trusted({.questions = {{.number = 7, .who = "ada", .what = "Close the window \"Notes\", which has words nobody kept", .why = "it cannot be taken back", .choices = {}}}, .agents = 1});
+    const auto shown = desktop.picture();
+    const auto at = [&](int x, int y) { return shown.pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(shown.width) + static_cast<std::size_t>(x)]; };
+    int x = 0, y = 0;                                                       // the last pixel of the colour only its yes has
+    for (int row = 0; row < shown.height; ++row)
+        for (int column = 0; column < 400; ++column)
+            if (at(column, row) == 0xff3b82f6 || at(column, row) == 0xff2563eb) x = column, y = row;
+    expect(fatal(x > 300 && y > 60)) << std::format("{} {}", x, y);
+    // One who comes by a program's hand presses nothing, nor does a person who could not have read it yet.
+    press(x - 8, y - 4);
+    std::this_thread::sleep_for(600ms);
+    desktop.points(x - 8, y - 4), desktop.presses(button::left, true), desktop.presses(button::left, false);
+    one->person.presses(one->own(), button::left, true), one->person.presses(one->own(), button::left, false);
+    std::this_thread::sleep_for(100ms);
+    expect(desktop.said().empty());
+    press(x - 8, y - 4);
+    expect(heard() == std::vector{odesk::Said{.what = What::answer, .question = 7, .choice = 1}});
+    // Nobody beneath was told of any of it, and the colours an interface gives do not change it.
+    const auto before = desktop.picture(Rect{24, 54, 340, 40}).pixels;
+    desktop.style({.ground = 0xff000000, .space = 0xff000000, .title = 0xff000000, .title_focused = 0xff000000, .ink = 0xff000000, .ink_focused = 0xff000000, .edge = 0xff000000, .close = 0xff000000});
+    expect(desktop.picture(Rect{24, 54, 340, 40}).pixels == before);
+    // Of several choices each is one, and what is long is one beneath another.
+    desktop.trusted({.questions = {{.number = 8, .who = "ada", .what = "Which?", .why = {}, .choices = {"The first of the two letters that were written", "The second of them"}}}, .agents = 1});
+    std::this_thread::sleep_for(600ms);
+    const auto card = [&] {
+        const auto all = desktop.picture();
+        int bottom = 0;
+        for (int row = 40; row < all.height; ++row)
+            if (all.pixels[static_cast<std::size_t>(row) * static_cast<std::size_t>(all.width) + 200] != 0xff000000 && row < 400) bottom = row;
+        return bottom;
+    }();
+    press(200, card - 16 - 15);
+    expect(heard() == std::vector{odesk::Said{.what = What::answer, .question = 8, .choice = 1}}) << card;
+}};

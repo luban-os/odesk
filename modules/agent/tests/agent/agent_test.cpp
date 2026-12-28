@@ -4,6 +4,7 @@ import std;
 import nlohmann.json;
 import mcpplibs.mtest;
 import odesk.agent;
+import odesk.client;
 import odesk.core;
 import osal.client;
 import osal.headless;
@@ -196,4 +197,74 @@ UTest Agent__AnInterfaceSaysWhereWindowsAre{"Agent.AnInterfaceSaysWhereWindowsAr
     expect(table.desktop->style().ground == 0xff102030u);
     expect(table.ask({{"op", "interface.style"}, {"colours", {{"ground", "blue"}}}})["exit"] != 0);
     expect(sooner([&] { return table.desktop->picture(odesk::layout::Rect{2, 2, 4, 4}).pixels[0] == 0xff102030u; })) << std::format("{:x}", table.desktop->picture(odesk::layout::Rect{2, 2, 4, 4}).pixels[0]);
+}};
+
+UTest Agent__ThePersonIsAskedAndStopsThem{"Agent.ThePersonIsAskedAndStopsThem", tag{"agent"}, [] {
+    using odesk::agent::Role;
+    using odesk::Said;
+    Table      table;
+    Program    letter{*table.desktop, "Letter", 0xffff0000};
+    const auto window = table.desktop->facts().windows.front().id;
+    odesk::agent::Oversight oversight{*table.desktop};
+    odesk::agent::DesktopSubject subject{*table.desktop, &oversight};
+    const auto session_of = [&](openas::Actor actor, Role role) {
+        const auto& books = oversight.books();
+        return std::make_unique<meng::agent::SubjectSession>(std::vector<meng::agent::Subject*>{&subject}, meng::agent::SessionOptions{.access = oversight.admits(actor, role), .actor = actor, .facts = books.facts, .changes = books.changes, .approvals = books.approvals});
+    };
+    const auto as = [&](std::string name, Role role) { table.session = session_of({openas::Kind::agent, std::move(name), {}}, role); };
+    // The card's place upon the screen is the core's to know: what a person's hand does there is held by the core's own check.
+    const auto question = [&] { return oversight.look(), table.desktop->facts().waiting; };
+
+    as("ada", Role::ordinary);
+    expect(table.ask({{"op", "desktop.close"}, {"window", window}})["pending"] == 1);
+    expect(question() == 1);
+    expect(table.ask({{"op", "desktop.pointed"}, {"why", "to see"}})["exit"] != 0) << "an ordinary agent does not see what a person points at";
+    expect(table.ask({{"op", "desktop.go_on"}})["exit"] != 0) << "that is the person's to say";
+    expect(oversight.books().approvals->answer(1, true, "once", "person").has_value());
+    expect(question() == 0);
+    expect(table.ask({{"op", "desktop.close"}, {"window", window}, {"approval", 1}})["exit"] == 0);
+    expect(sooner([&] { return letter.told(&Program::asked); }));
+
+    // An owner proposes, and stops them all without being asked about it.
+    as("cy", Role::owner);
+    expect(table.ask({{"op", "desktop.state"}})["exit"] == 0);
+    expect(table.ask({{"op", "desktop.stand"}, {"window", window}, {"as", "maximized"}})["pending"] == 2) << "what an owner changes it proposes";
+    expect(table.ask({{"op", "desktop.stop"}})["exit"] == 0);
+    expect(question() == 0 && table.desktop->facts().stopped) << "who waited waits no longer";
+
+    as("eve", Role::admin);
+    expect(table.ask({{"op", "desktop.focus"}, {"window", window}})["exit"] != 0) << "who comes while they are stopped is, too";
+    expect(table.ask({{"op", "desktop.state"}})["stopped"] == true);
+    table.session = session_of({openas::Kind::person, {}, {}}, {});
+    expect(table.ask({{"op", "desktop.focus"}, {"window", window}})["exit"] == 0) << "the person is not";
+    expect(table.ask({{"op", "desktop.go_on"}})["exit"] == 0 && !table.desktop->facts().stopped);
+
+    // An administrator sees what is pointed at; that it did is on record.
+    as("eve", Role::admin);
+    const auto seen = table.ask({{"op", "desktop.pointed"}, {"why", "to move it"}});
+    expect(seen["exit"] == 0 && seen["typed_to"] == window) << seen.dump();
+    expect(std::ranges::any_of(oversight.books().facts->read({}), [](const auto& fact) { return fact.operation == "desktop.pointed" && fact.text == "to move it" && fact.actor.name == "eve"; }));
+    // Its own question ends when the time it gave is over.
+    expect(table.ask({{"op", "desktop.ask"}, {"text", "Which?"}, {"choices", {"one"}}})["exit"] != 0) << "one answer is none";
+    std::vector<Json> records;
+    table.session->request(Json{{"op", "desktop.ask"}, {"text", "Which?"}, {"choices", {"one", "two"}}, {"most", 1}}.dump(), [&](std::string_view line) { records.push_back(Json::parse(line)); });
+    expect(records.empty() && question() == 1);
+    std::this_thread::sleep_for(1100ms);
+    expect(question() == 0 && !records.empty() && records.front()["data"]["unanswered"] == true);
+}};
+
+UTest Agent__AQuestionIsSaidSoThatOneCanDecide{"Agent.AQuestionIsSaidSoThatOneCanDecide", tag{"agent"}, [] {
+    const odesk::Facts facts{.windows = {{.id = 3, .run = 1, .title = "A letter"}}, .programs = {{.run = 1, .name = "notes", .actor = {}, .confined = {}}}};
+    const auto asked = [&](std::string operation, openas::Effect effect, std::string request, std::string_view locale) {
+        return odesk::agent::question_of({.id = 1, .subject = "desktop", .operation = std::move(operation), .request = std::move(request), .actor = {openas::Kind::agent, "ada", {}}, .effect = effect}, facts, locale);
+    };
+    const auto close = asked("desktop.close", openas::Effect::irreversible, R"({"op":"desktop.close","window":3,"intent":"it is finished"})", "en_US");
+    expect(close.what == "Close the window “A letter”" && close.why == "Once done it cannot be taken back.\nada says why: it is finished") << close.what << close.why;
+    expect(asked("desktop.dismiss", openas::Effect::irreversible, R"({"op":"desktop.dismiss","program":1})", "zh_CN.UTF-8").what == "让程序 「notes」 离开，连同它的窗口");
+    expect(asked("other.thing", openas::Effect::external, R"({"op":"other.thing","of":"it"})", "fr").what.contains("\"of\":\"it\"")) << "what it has no words for is said as it was asked";
+    // Every operation that a person may be asked about has words in every language there are.
+    for (const auto& entry : odesk::desktop_catalog::catalog)
+        for (const auto locale : {"en", "zh"})
+            if (const std::string name(entry.operation.name); entry.operation.effect != openas::Effect::read && !name.ends_with(".stop") && !name.ends_with(".go_on"))
+                expect(!asked(name, entry.operation.effect, "{}", locale).what.starts_with("desktop.")) << name;
 }};
