@@ -8,7 +8,7 @@ What can be started upon the desktop, found on this system: a person's applicati
 | programs | the files of a folder that run and show themselves by opensal, by their names |
 
 ```cpp
-oversight.starts(odesk::programs({.applications = …, .player = …, .folders = {…}}), folder);
+oversight.starts(odesk::programs(odesk::known_here(own_folder)), folder);
 ```
 
 The desktop's operations are `desktop.programs`, `desktop.start`, `desktop.install`, `desktop.previous` and `desktop.uninstall`. A program that is started has a place of its own to come in at, which says who it is and on whose behalf it runs; what an agent installs or goes back from, a person is asked about first.
