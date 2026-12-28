@@ -1052,7 +1052,7 @@ struct Desktop::State {
         const auto r = meet(of, whole());
         if (none(r)) return;
         for (auto& own : two) {
-            own.stale.push_back(r);
+            picture::add(own.stale, r);
             if (own.stale.size() > 64) own.stale = {whole()};
         }
         dirty = true;

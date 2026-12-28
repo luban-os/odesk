@@ -12,6 +12,8 @@ using openhal::display::Rect;
 
 Rect meet(const Rect& one, const Rect& other);
 inline bool none(const Rect& rect) { return rect.width <= 0 || rect.height <= 0; }
+// A region as rectangles of which no two overlap: what of `more` is not in it yet is added, so nothing is drawn twice.
+void add(std::vector<Rect>& region, const Rect& more, std::size_t from = 0);
 
 struct Pixels {
     const std::uint32_t* first { nullptr };
@@ -63,6 +65,26 @@ namespace odesk::picture {
 Rect meet(const Rect& one, const Rect& other) {
     const auto x = std::max(one.x, other.x), y = std::max(one.y, other.y);
     return {x, y, std::max(0, std::min(one.x + one.width, other.x + other.width) - x), std::max(0, std::min(one.y + one.height, other.y + other.height) - y)};
+}
+
+void add(std::vector<Rect>& region, const Rect& more, std::size_t from) {
+    if (none(more)) return;
+    for (auto at = from; at < region.size();) {
+        const auto there = region[at], both = meet(there, more);
+        if (none(both)) {
+            ++at;
+        } else if (both == there) {
+            region.erase(region.begin() + static_cast<std::ptrdiff_t>(at));    // covered by what comes
+        } else {
+            // Around what is there: above, below, and beside it.
+            add(region, {more.x, more.y, more.width, both.y - more.y}, at + 1);
+            add(region, {more.x, both.y + both.height, more.width, more.y + more.height - both.y - both.height}, at + 1);
+            add(region, {more.x, both.y, both.x - more.x, both.height}, at + 1);
+            add(region, {both.x + both.width, both.y, more.x + more.width - both.x - both.width, both.height}, at + 1);
+            return;
+        }
+    }
+    region.push_back(more);
 }
 
 namespace {

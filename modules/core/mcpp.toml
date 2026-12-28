@@ -33,6 +33,7 @@ openhal.link     = { git = "https://github.com/luban-os/ohal.git", rev = "6fcd62
 programs = "directory"
 
 [dev-dependencies]
+osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "f5fcbb7001b585b4368af60cc00663f4ebc98d95" }
 osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "f5fcbb7001b585b4368af60cc00663f4ebc98d95" }
 openlifa.opensal-conformance = "0.8.1"
 mcpplibs.mtest   = "0.11.7"
