@@ -92,9 +92,10 @@ struct Measure {
 };
 
 // Said whole, in as many lines as it takes: a person who answers has read all of it. A word wider than a line is cut
-// between its letters. Whoever asks sees to it that it is no longer than one reads; what is all the same is cut at `kMostLines`,
+// between its letters, and no line begins with a sign that ends what is before it. Whoever asks sees to it that it is no longer than one reads; what is all the same is cut at `kMostLines`,
 // and never made.
 constexpr std::size_t kMostLines = 48;
+constexpr std::array<std::string_view, 12> kEnds{"，", "。", "、", "；", "：", "！", "？", "」", "』", "）", "”", "…"};
 std::vector<Written> lines(std::string_view text, std::int32_t across, std::int32_t high, std::uint32_t colour, const Writes& writes) {
     std::vector<std::string> said;
     std::string              line;
@@ -107,6 +108,11 @@ std::vector<Written> lines(std::string_view text, std::int32_t across, std::int3
         while (end < text.size() && (static_cast<unsigned char>(text[end]) & 0xc0) == 0x80) ++end;
         if (static_cast<unsigned char>(text[at]) < 0x80 && text[at] != ' ')
             while (end < text.size() && static_cast<unsigned char>(text[end]) < 0x80 && text[end] != ' ' && text[end] != '\n') ++end;
+        for (bool more = true; more;) {
+            const auto ends_it = std::ranges::find_if(kEnds, [&](std::string_view sign) { return text.substr(end).starts_with(sign); });
+            more = ends_it != kEnds.end();
+            if (more) end += ends_it->size();
+        }
         std::string piece(text.substr(at, end - at));
         at = end;
         if (fits(line + piece)) { line += piece; continue; }
