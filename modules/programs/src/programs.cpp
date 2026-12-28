@@ -48,6 +48,11 @@ public:
         const auto held = running_.emplace_back(std::make_shared<os::process::process>(std::move(*started)));
         return [held] { return ended(*held); };
     }
+    std::expected<agent::Offered, std::string> offers(const fs::path& file) override {
+        const auto bytes = os::fs::read(file);
+        if (!bytes) return std::unexpected(std::format("{}: {}", os::fs::utf8(file), bytes.error().message()));
+        return omui::app::offered(*bytes).transform([](auto what) { return agent::Offered{.name = std::move(what.name), .version = std::move(what.version), .publisher = std::move(what.publisher), .digest = std::move(what.digest)}; });
+    }
     // It runs here before it is placed: one that does not is not installed.
     std::expected<Startable, std::string> install(const fs::path& file, const std::optional<std::string>& publisher) override {
         const auto bytes = os::fs::read(file);

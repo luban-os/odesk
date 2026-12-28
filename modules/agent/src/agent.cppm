@@ -41,6 +41,10 @@ struct Startable {
     bool        installed { false };
     std::string version, before, publisher;           // of one that is installed; `before`: the version that is kept
 };
+// What a file would install: whose it is and what it is called, its signature held; and what tells it from any other.
+struct Offered {
+    std::string name, version, publisher, digest;
+};
 class Programs {
 public:
     virtual ~Programs() = default;
@@ -48,6 +52,7 @@ public:
     // Started, to come in at this place. What tells that it ended, and by which code.
     using Ended = std::function<std::optional<int>()>;
     virtual std::expected<Ended, std::string>     start(std::string_view name, std::vector<std::string> arguments, const std::filesystem::path& place) = 0;
+    virtual std::expected<Offered, std::string>   offers(const std::filesystem::path& file) = 0;
     virtual std::expected<Startable, std::string> install(const std::filesystem::path& file, const std::optional<std::string>& publisher) = 0;
     virtual std::expected<Startable, std::string> previous(std::string_view name) = 0;
     virtual std::expected<void, std::string>      uninstall(std::string_view name) = 0;
@@ -100,6 +105,8 @@ public:
     // stay; of one who asks, the latest three. Its number.
     std::uint64_t look_at(Facts::LookAt what);
     bool          looked(std::uint64_t number);
+    // Whether this file is still the one that the question of this approval was about: what the person read is what is done.
+    bool          is_as_asked(std::uint64_t approval, const std::filesystem::path& file) const;
     // A program that was started here ended, and not as one ends that is done: the person is told.
     void          ended(std::string_view program);
     void stop(bool stops, std::string_view by);
@@ -129,6 +136,8 @@ std::optional<std::string> words_of(std::string_view operation, std::string_view
 Question       question_of(const meng::agent::Approval& asked, const Facts& facts, std::string_view locale);
 std::string    words_of_look(std::string_view who, std::string_view why, std::string_view locale);
 std::string    words_of_end(std::string_view program, std::string_view locale);
+// Of an application's file: what it is and who signed it, or why it is none.
+Question       question_of(Question asked, const std::expected<Offered, std::string>& file, std::string_view locale);
 std::string    words_of_answer(bool yes, std::string_view who, std::string_view what, std::string_view locale);
 
 // The desktop as a subject: its operations, and itself as a tree of what is on it — the workspaces, their windows, those
@@ -240,5 +249,12 @@ private:
     struct State;
     std::unique_ptr<State> state_;
 };
+
+}  // namespace odesk::agent
+
+namespace odesk::agent {
+
+// A path as a request has it.
+std::filesystem::path path_of(std::string_view utf8);
 
 }  // namespace odesk::agent

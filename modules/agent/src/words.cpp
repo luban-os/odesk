@@ -16,13 +16,13 @@ struct Asks { std::string_view operation, text; };    // `{window}`, `{program}`
 struct Tongue {
     std::string_view      begins;                     // of a locale
     Phrases               phrases;
-    std::string_view      quote, says, irreversible, external, reversible, saw, ends, allowed, refused;
+    std::string_view      quote, says, irreversible, external, reversible, saw, ends, allowed, refused, installs, signed_by, no_application;
     std::string_view      within;                     // a request of a program's own: which program, what it says of it
     std::vector<Asks>     asks;                       // the desktop's operations, and those of its interface
 };
 const std::array<Tongue, 2>& tongues() {
     static const std::array<Tongue, 2> all{{
-        {"zh", {.stops = "停止 Agent", .goes_on = "让 Agent 继续", .asks = "{} 请求", .yes = "允许这一次", .no = "不允许"}, "「{}」", "{0} 的理由：{1}", "做了之后不能撤回。", "它做了什么，桌面不知道，也不能撤回。", "做了之后可以撤回。", "{0} 看了你指着的东西：{1}", "「{0}」意外退出了", "允许了 {0}：{1}", "没有允许 {0}：{1}",
+        {"zh", {.stops = "停止 Agent", .goes_on = "让 Agent 继续", .asks = "{} 请求", .yes = "允许这一次", .no = "不允许"}, "「{}」", "{0} 的理由：{1}", "做了之后不能撤回。", "它做了什么，桌面不知道，也不能撤回。", "做了之后可以撤回。", "{0} 看了你指着的东西：{1}", "「{0}」意外退出了", "允许了 {0}：{1}", "没有允许 {0}：{1}", "安装应用 {0} {1}", "签名者 {0}", "它不是可以安装的应用：{0}",
          "在 {0} 里：{1}",
          {
              {"desktop.close", "关闭窗口 {window}"},
@@ -55,7 +55,7 @@ const std::array<Tongue, 2>& tongues() {
              {"plugin.history.switch", "把桌面换成 {to} 的样子"},
              {"plugin.history.merge", "把 {from} 的改动并入桌面"},
          }},
-        {"", {}, "“{}”", "{0} says why: {1}", "Once done it cannot be taken back.", "What it does is not known to the desktop, and cannot be taken back.", "It can be taken back.", "{0} looked at what you point at: {1}", "“{0}” ended unexpectedly", "Allowed {0}: {1}", "Did not allow {0}: {1}",
+        {"", {}, "“{}”", "{0} says why: {1}", "Once done it cannot be taken back.", "What it does is not known to the desktop, and cannot be taken back.", "It can be taken back.", "{0} looked at what you point at: {1}", "“{0}” ended unexpectedly", "Allowed {0}: {1}", "Did not allow {0}: {1}", "Install the application {0} {1}", "Signed by {0}", "It is no application that can be installed: {0}",
          "In {0}: {1}",
          {
              {"desktop.close", "Close the window {window}"},
@@ -174,6 +174,15 @@ Question question_of(const meng::agent::Approval& asked, const Facts& facts, std
     const auto request = mlibs::json::Document::parse(asked.request, "request");
     if (const auto intent = !request ? std::string{} : std::string(request->root()["intent"].text().value_or(std::string(request->root()["says"]["why"].text().value_or("")))); !intent.empty()) out.why += "\n" + said(tongue.says, asked.actor.name, shortened(std::string(intent)));
     return out;
+}
+
+Question question_of(Question asked, const std::expected<Offered, std::string>& file, std::string_view locale) {
+    const auto& tongue = tongue_of(locale);
+    if (!file) return asked.why = said(tongue.no_application, file.error()) + "\n" + asked.why, asked;
+    // The file's name stays beside: it is what was asked for.
+    asked.why = std::format("{} · {}\n{}", asked.what, said(tongue.signed_by, file->publisher.substr(0, 16)), asked.why);
+    asked.what = said(tongue.installs, file->name, file->version);
+    return asked;
 }
 
 }  // namespace odesk::agent

@@ -699,6 +699,7 @@ void DesktopSubject::starts(const Facts& facts, const Request& request, Answer& 
     one.ended = std::move(*started);
     begins_.push_back(std::move(one));
 }
+std::filesystem::path path_of(std::string_view utf8) { return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(utf8.data()), utf8.size())); }
 void DesktopSubject::installs(std::string_view operation, const Request& request, Answer& answer) {
     Programs* const programs = oversight_ ? oversight_->programs() : nullptr;
     if (!programs) return answer.fail(openas::error_code::not_found, "no program is installed by this desktop");
@@ -709,9 +710,10 @@ void DesktopSubject::installs(std::string_view operation, const Request& request
         answer.data(std::format(R"({{"uninstalled":{}}})", json_text(name)));
         return answer.result();
     }
-    const auto placed = operation == "desktop.previous" ? programs->previous(name)
-                                                        : programs->install(std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(request["file"].text().value_or("").data()), request["file"].text().value_or("").size())),
-                                                                            request["publisher"].text().transform([](const auto& key) { return std::string(key); }));
+    const auto file = path_of(request["file"].text().value_or(""));
+    if (const auto approval = request["approval"].integer(); operation == "desktop.install" && approval && !oversight_->is_as_asked(static_cast<std::uint64_t>(*approval), file))
+        return answer.fail(openas::error_code::stale, "the file is another than the one the person was asked about: ask again");
+    const auto placed = operation == "desktop.previous" ? programs->previous(name) : programs->install(file, request["publisher"].text().transform([](const auto& key) { return std::string(key); }));
     if (!placed) return answer.fail(openas::error_code::failed, placed.error());
     const auto undo = placed->before.empty() ? std::format(R"({{"op":"desktop.uninstall","name":{}}})", json_text(placed->name)) : std::format(R"({{"op":"desktop.previous","name":{}}})", json_text(placed->name));
     answer.changed("application/" + placed->name, "version", "set", json_text(placed->version));

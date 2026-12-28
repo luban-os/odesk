@@ -224,7 +224,7 @@ UTest Agent__TheDesktopIsATreeOfWhatIsOnIt{"Agent.TheDesktopIsATreeOfWhatIsOnIt"
     Program    notes{*table.desktop, "Notes", 0xffff0000};
     const auto window = std::format("window/{}", table.desktop->facts().windows.front().id);
     const auto tree = table.ask({{"op", "tree"}, {"depth", 2}});
-    const auto stands = [&](std::string_view address, std::string_view parent) {
+    const auto stands = [&](const std::string& address, const std::string& parent) {
         return std::ranges::any_of(tree["nodes"], [&](const Json& node) { return node["address"] == address && node["parent"] == parent; });
     };
     expect(stands("workspace/1", "") && stands(window, "workspace/1") && stands("program/1", "")) << tree.dump();
@@ -471,6 +471,8 @@ struct Known final : odesk::agent::Programs {
         });
         return [code = code] { return *code < 0 ? std::nullopt : std::optional(code->load()); };
     }
+    std::string                                             bytes = "first";  // of whatever file
+    std::expected<odesk::agent::Offered, std::string> offers(const std::filesystem::path& file) override { return odesk::agent::Offered{.name = "tally", .version = file.stem().string(), .publisher = "3ee2a8a7283cb2fd", .digest = bytes}; }
     std::expected<odesk::agent::Startable, std::string> install(const std::filesystem::path& file, const std::optional<std::string>&) override {
         before = std::exchange(version, file.stem().string());
         return all().back();
@@ -517,8 +519,15 @@ UTest Agent__AProgramIsStartedAndComesIn{"Agent.AProgramIsStartedAndComesIn", ta
     expect(table.ask({{"op", "desktop.start"}, {"name", "nobody"}})["exit"] != 0 && table.desktop->facts().places.empty());
     // What is installed is the person's to say, first.
     expect(table.ask({{"op", "desktop.install"}, {"file", "0.1.0.bundle"}})["pending"] == 1 && known->version.empty());
+    (void)oversight.look();
+    known->bytes = "another";
     expect(books.approvals->answer(1, true, "once", "person").has_value());
-    const auto installed = table.ask({{"op", "desktop.install"}, {"file", "0.1.0.bundle"}, {"approval", 1}});
+    // A yes is to what was read: the file is another by now, and nothing is installed; asked again, about the one that is there.
+    expect(table.ask({{"op", "desktop.install"}, {"file", "0.1.0.bundle"}, {"approval", 1}})["error"]["code"] == "stale" && known->version.empty());
+    expect(table.ask({{"op", "desktop.install"}, {"file", "0.1.0.bundle"}})["pending"] == 2);
+    (void)oversight.look();
+    expect(books.approvals->answer(2, true, "once", "person").has_value());
+    const auto installed = table.ask({{"op", "desktop.install"}, {"file", "0.1.0.bundle"}, {"approval", 2}});
     expect(installed["exit"] == 0 && installed["installed"]["version"] == "0.1.0" && installed["undo"]["op"] == "desktop.uninstall") << installed.dump();
     expect(odesk::agent::words_of("desktop.install", R"({"op":"desktop.install","file":"notes.bundle"})", facts, "en") == "Install the application notes.bundle");
 }};
@@ -577,6 +586,10 @@ UTest Agent__AQuestionIsSaidSoThatOneCanDecide{"Agent.AQuestionIsSaidSoThatOneCa
     expect(close.what == "Close the window “A letter”" && close.why == "Once done it cannot be taken back.\nada says why: it is finished") << close.what << close.why;
     expect(asked("desktop.dismiss", openas::Effect::irreversible, R"({"op":"desktop.dismiss","program":1})", "zh_CN.UTF-8").what == "让程序 「notes」 离开，连同它的窗口");
     expect(asked("other.thing", openas::Effect::external, R"({"op":"other.thing","of":"it"})", "fr").what.contains("\"of\":\"it\"")) << "what it has no words for is said as it was asked";
+    // An application is asked about by what it is and who signed it, not by what somebody called the file.
+    const odesk::agent::Offered notes{.name = "notes", .version = "0.2.0", .publisher = "3ee2a8a7283cb2fd728943", .digest = {}};
+    const auto install = odesk::agent::question_of(asked("desktop.install", openas::Effect::reversible, R"({"op":"desktop.install","file":"holiday.bundle"})", "en"), notes, "en");
+    expect(install.what == "Install the application notes 0.2.0" && install.why.contains("Signed by 3ee2a8a7283cb2fd\n") && install.why.contains("holiday.bundle")) << install.what << install.why;
     // What is asked of the interface is said by its parts, not by files.
     const auto bar = asked("desktop.request", openas::Effect::reversible, R"({"op":"desktop.request","says":{"op":"plugin.edit","files":{"bar/ui/bar.view.xdef.ts":"…","bar/bar.app.xdef.ts":"…","find/ui/find.view.xdef.ts":"…"},"why":"the time at the left"}})", "en");
     expect(bar.what == "Change the desktop's interface: bar, find" && bar.why.contains("the time at the left")) << bar.what << bar.why;

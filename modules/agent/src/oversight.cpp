@@ -53,6 +53,7 @@ struct Oversight::State {
     std::vector<Shown>                                          look_at;
     std::shared_ptr<Programs>                                   programs;
     std::filesystem::path                                       folder;
+    std::map<std::uint64_t, std::expected<Offered, std::string>> offered;     // by the approval that asks to install it, as it was then
 
     control::Level level_of(Position position, std::optional<control::Level> own) const { return stopped ? control::Level::observe : position == Position::none ? own.value_or(level) : control::Level::open; }
     // What stays for good is the person's to say, whoever they let go far otherwise.
@@ -157,6 +158,11 @@ bool Oversight::looked(std::uint64_t number) {
     if (std::erase_if(state_->look_at, [&](const auto& each) { return each.what.number == number; }) == 0) return false;
     (void)tells();
     return true;
+}
+bool Oversight::is_as_asked(std::uint64_t approval, const std::filesystem::path& file) const {
+    const auto known = state_->offered.find(approval);
+    const auto now = state_->programs ? state_->programs->offers(file) : std::unexpected(std::string{});
+    return known != state_->offered.end() && known->second && now && now->digest == known->second->digest;
 }
 void Oversight::ended(std::string_view program) { (void)look_at({.number = 0, .who = {}, .why = words_of_end(program, state_->locale), .window = 0, .at = {}, .stays = false}); }
 void Oversight::ask(Asked question) { state_->asked.emplace_back(++state_->last, std::move(question)); }
@@ -268,6 +274,12 @@ std::optional<Clock::time_point> Oversight::tells() {
     for (const auto& [number, id] : state.approvals) {
         const auto& each = *std::ranges::find(waiting, id, &kernel::Approval::id);
         says.questions.push_back(question_of(each, facts, state.locale));
+        if (each.operation == "desktop.install" && state.programs) {
+            const auto request = mlibs::json::Document::parse(each.request, "request");
+            const auto known = state.offered.try_emplace(id, std::unexpected(std::string{}));
+            if (known.second) known.first->second = state.programs->offers(path_of(request ? request->root()["file"].text().value_or("") : ""));
+            says.questions.back() = question_of(std::move(says.questions.back()), known.first->second, state.locale);
+        }
         says.questions.back().number = number;
     }
     for (const auto& [number, question] : state.asked) says.questions.push_back({.number = number, .who = std::string(named(question.actor)), .what = question.text, .why = question.why, .choices = question.choices});

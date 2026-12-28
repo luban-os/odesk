@@ -51,6 +51,8 @@ static UTest cases{"odesk.programs", [] {
         const auto root = fresh("installed");
         const auto known = odesk::programs({.applications = root / "applications", .player = {}, .folders = {}, .locale = "zh_CN.UTF-8"});
         expect(known->all().empty());
+        const auto offered = known->offers(packed(root, "0.1.0"));
+        expect(offered && offered->name == "notes" && offered->version == "0.1.0" && offered->publisher.size() == 64u && !known->offers(root / "nothing")) << (offered ? "" : offered.error());
         const auto placed = known->install(packed(root, "0.1.0"), {});
         expect(fatal(placed.has_value())) << (placed ? "" : placed.error());
         const auto all = known->all();
