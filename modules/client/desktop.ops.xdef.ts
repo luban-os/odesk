@@ -35,6 +35,15 @@ export default defineOps({
       steps: [{ op: "desktop.find", words: "notes" }, { op: "desktop.focus", window: { $last: "/windows/0/window" } }],
     },
     {
+      name: "show-the-person",
+      summary: "Show the person which window something is about, without taking them there",
+      doc: "desktop.find the window, then desktop.look_at it with a reason: it is outlined, and the person goes there by themselves. What they answer they may leave as a remark at the window: `remarks` of desktop.state is another then, and `annotations` lists them.",
+      steps: [
+        { op: "desktop.find", words: "notes" },
+        { op: "desktop.look_at", window: { $last: "/windows/0/window" }, why: "The second paragraph is not finished" },
+      ],
+    },
+    {
       name: "side-by-side",
       summary: "Two windows beside each other in a workspace of their own",
       doc: "desktop.move each into the same workspace, whose rule `tile` puts them side by side, then desktop.show it.",
@@ -49,7 +58,7 @@ export default defineOps({
     {
       name: "desktop.state",
       effect: "read",
-      summary: "Everything on the desktop: the view, what is in `front`, the `current` workspace, the workspaces, the windows (number, title, program, workspace, place, how it stands), the programs and on whose behalf each runs, whether it is `dark`, whether agents are `stopped`, how many questions are `waiting`, and `log`, the last request on record (`log` lists them). With `since`, whether anything is other than at that version, and nothing more where it is not",
+      summary: "Everything on the desktop: the view, what is in `front`, the `current` workspace, the workspaces, the windows (number, title, program, workspace, place, how it stands), the programs and on whose behalf each runs, whether it is `dark`, whether agents are `stopped`, how many questions are `waiting`, what the person is asked to `look_at`, `log`, the last request on record (`log` lists them), and `remarks`, another number whenever somebody left a remark or settled one (`annotations` lists them). With `since`, whether anything is other than at that version, and nothing more where it is not",
       params: [{ name: "since", type: "integer", doc: "a `version` an answer gave", optional: true }],
       result: "json",
       cost: "instant",
@@ -231,6 +240,31 @@ export default defineOps({
       result: "json",
       cost: "instant",
       examples: [{ op: "desktop.pointed", why: "to move the window you mean" }],
+    },
+    {
+      name: "desktop.look_at",
+      effect: "reversible",
+      summary: "The person is asked to look at a window, at a part of it, or at a part of the screen: it is outlined in the colour of the one who asks, with the reason, and nothing is brought forward; they go there if they like. It goes by itself after twenty seconds, or with `stays` when somebody has looked; of one who asks, the latest three are shown",
+      params: [
+        { name: "why", type: "string", doc: "what to look at it for, in a few words the person can read" },
+        { name: "window", type: "integer", doc: "the window it is about", optional: true },
+        { name: "at", type: "json", doc: "[x, y, width, height], logical pixels: of the window where one is given, else of the screen", optional: true },
+        { name: "stays", type: "bool", doc: "shown until somebody has looked", optional: true },
+      ],
+      result: "json",
+      cost: "instant",
+      undo: "the answer's `undo`: desktop.looked",
+      examples: [{ op: "desktop.look_at", window: 2, why: "Two dates in it do not agree" }],
+    },
+    {
+      name: "desktop.looked",
+      effect: "reversible",
+      summary: "What the person was asked to look at is shown no longer",
+      params: [{ name: "number", type: "integer", doc: "of `look_at` in desktop.state" }],
+      result: "json",
+      cost: "instant",
+      undo: "desktop.look_at again",
+      examples: [{ op: "desktop.looked", number: 1 }],
     },
     {
       name: "desktop.ask",

@@ -6,6 +6,7 @@ import mlibs.i18n;
 import mlibs.i18n.cldr;
 import omui.core;
 import omui.host.headless;
+import omui.ui.palette;
 import omui.view;
 import odesk.shell;
 import workbench;
@@ -146,6 +147,37 @@ UTest Shell__WhoWorksHereAndWhatTheyDid{"Shell.WhoWorksHereAndWhatTheyDid", tag{
     expect(table.desk.times(R"("on":false)") == 1) << table.desk.asked.back();
 }};
 
+UTest Shell__WhatAnAgentAsksThePersonToLookAt{"Shell.WhatAnAgentAsksThePersonToLookAt", tag{"shell"}, [] {
+    Table      table;
+    const auto asks = [&](std::uint64_t version, std::string_view look_at) {
+        auto now = facts(version, window(1, "A letter", "[0,36,800,564]", true) + "," + window(2, "Dates", "[400,36,400,300]"));
+        now.all.set("look_at", omui::parse_json(look_at).value_or(Value{}));
+        table.interface.told(std::move(now));
+        table.over.settle(omui::seconds(1));
+    };
+    asks(2, R"([{"number":4,"who":"agent:ada","why":"Two dates do not agree","window":2,"at":[10,20,100,40],"stays":true}])");
+    expect(table.shows("Two dates do not agree") && table.shows("ada"));
+    // Outlined where it is, and only its edge.
+    const auto& pixels = table.over.pixels();
+    expect(pixels.at(460, 57).a > 200 && pixels.at(460, 76).a == 0) << pixels.at(460, 57).a;
+    // Gone to by a press, which says that it was seen.
+    const auto press = [&](std::string_view part) {
+        for (const auto& node : table.over.tree().snapshot().nodes)
+            if (node.id.ends_with(part)) return table.over.click(node.id);
+        return false;
+    };
+    expect(press("notices.each.show"));
+    expect(table.desk.times(R"("op":"desktop.focus")") == 1 && table.desk.times(R"("op":"desktop.looked","number":4)") == 1);
+    asks(3, "[]");
+    expect(!table.shows("Two dates do not agree") && table.over.pixels().at(460, 57).a == 0);
+    // Something said to whoever works here is a remark at the window in front.
+    auto&       set = omui::palette::command_set("desktop");
+    const auto* remark = set.find("remark");
+    expect(fatal(remark != nullptr) && remark->title.contains("A letter")) << (remark ? remark->title : "");
+    expect(set.run(*remark, Value{}.set("text", std::string("The second is right")), {}, {}).ok);
+    expect(table.desk.times(R"("op":"annotate","subject":"desktop","at":"window/1","text":"The second is right")") == 1) << table.desk.asked.back();
+}};
+
 UTest Shell__TheDesktopAsItWas{"Shell.TheDesktopAsItWas", tag{"shell"}, [] {
     Table table;
     table.desk.answers[R"("op":"desktop.past"})"] = R"({"moments":[{"version":1,"at":35990,"log":0},{"version":2,"at":35995,"log":0},{"version":3,"at":36000,"log":0}]})";
@@ -181,7 +213,7 @@ export default definePlugin({ name: "wrong", summary: "Its view does not read", 
 static const bool held = [] {
     know_components();
     const workbench::cts::Given given{.signals = {"state", "time", "open", "room", "then"}, .models = {"windows", "workspaces", "programs", "agents", "log", "past", "notices"}, .places = {}};
-    for (const auto name : {"bar", "find", "watch", "replay", "notices"})
+    for (const auto name : {"bar", "find", "ground", "watch", "replay", "notices"})
         workbench::cts::declare({.directory = plugins() / name, .provided = {}, .room = {.options = [] { return workbench::HostOptions{.product = "odesk", .gives = {std::string(workbench::workbench_interface), "desk@1"}}; }, .beside = {}, .files = {}, .given = given}});
     return true;
 }();

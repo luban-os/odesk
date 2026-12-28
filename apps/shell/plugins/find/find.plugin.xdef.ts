@@ -12,8 +12,8 @@ export default definePlugin({
   contributes: {
     find: [{ id: "find", view: "ui/find.view.xdef.ts" }],
     messages: {
-      en: { label: "Find", placeholder: "A window, or what to do" },
-      "zh-Hans": { label: "查找", placeholder: "一个窗口，或要做的事" },
+      en: { label: "Find", placeholder: "A window, or what to do", remark: "Tell the agents something about “{$window}”", "remark.desktop": "Tell the agents something", "remark.text": "what they are to know" },
+      "zh-Hans": { label: "查找", placeholder: "一个窗口，或要做的事", remark: "就「{$window}」给 Agent 留言", "remark.desktop": "给 Agent 留言", "remark.text": "要让它们知道的事" },
     },
   },
   effects: ["read"],

@@ -9,9 +9,11 @@
 //             then         a moment that was, while `interface.moment` looks at one: {index, count, text, words, name, plays}
 //   lists     windows, workspaces, programs; agents, those a place is kept for, each with what it did last; log, what was
 //             done, the latest first; past, the windows as they were at that moment, their places in hundredths of the
-//             screen; notices
+//             screen; notices, what went wrong or what an agent asks the person to look at: {id, text, tone, who, name,
+//             participant, window, number}
 //   verbs     every operation of the desktop's catalog, by its name; `interface.open` {view}, `interface.close`,
-//             `interface.moment` {to}: the first is 0; `interface.play`: from the moment looked at to the last, or stop
+//             `interface.moment` {to}: the first is 0; `interface.play`: from the moment looked at to the last, or stop;
+//             `interface.dismiss` {id}: a notice
 export module odesk.shell:layers;
 
 import std;

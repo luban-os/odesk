@@ -54,11 +54,14 @@ std::string json(const Facts& facts) {
     const auto        current = std::ranges::find(facts.workspaces, true, &Facts::Workspace::current);
     const auto        front = std::ranges::find(facts.windows, true, &Window::focused);
     const auto* const program = front == facts.windows.end() ? nullptr : program_of(facts, front->run);
-    return std::format(R"({{"version":{},"view":"{}","screen":[{},{}],"camera":[{},{},{}],"current":{},"front":{},"trusted":{},"dark":{},"stopped":{},"waiting":{},"log":{},"workspaces":{},"windows":{},"programs":{},"places":{}}})", facts.version, facts.view, number(facts.screen.width), number(facts.screen.height), number(facts.camera.at.x),
+    return std::format(R"({{"version":{},"view":"{}","screen":[{},{}],"camera":[{},{},{}],"current":{},"front":{},"trusted":{},"dark":{},"stopped":{},"waiting":{},"log":{},"remarks":{},"look_at":{},"workspaces":{},"windows":{},"programs":{},"places":{}}})", facts.version, facts.view, number(facts.screen.width), number(facts.screen.height), number(facts.camera.at.x),
                        number(facts.camera.at.y), number(facts.camera.zoom), current == facts.workspaces.end() ? 0 : current->id,
                        front == facts.windows.end() ? R"({"window":0,"title":"","program":""})"
                                                     : std::format(R"({{"window":{},"title":{},"program":{}}})", front->id, json_text(front->title), json_text(program ? program->name : "")),
-                       rect(facts.trusted), facts.dark, facts.stopped, facts.waiting, facts.log,
+                       rect(facts.trusted), facts.dark, facts.stopped, facts.waiting, facts.log, facts.remarks,
+                       listed(facts.look_at, [](const Facts::LookAt& l) {
+                           return std::format(R"({{"number":{},"who":{},"why":{},"window":{},"at":{},"stays":{}}})", l.number, json_text(l.who), json_text(l.why), l.window, l.at ? rect(*l.at) : "null", l.stays);
+                       }),
                        listed(facts.workspaces, [](const Facts::Workspace& w) {
                            return std::format(R"({{"workspace":{},"name":{},"rule":"{}","windows":{},"at":{},"current":{}}})", w.id, json_text(w.name), w.rule, w.windows, rect(w.at), w.current);
                        }),
@@ -302,6 +305,27 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
             return it == facts.windows.end() ? std::string("null") : json(facts, *it);
         };
         answer.data(std::format(R"({{"window":{},"surface":{},"at":[{},{}],"typed_to":{}}})", titled(at.window), at.surface, number(at.x), number(at.y), at.typed_to));
+        return answer.result();
+    }
+    if (operation == "desktop.look_at") {
+        const auto why = request["why"].text().value_or("");
+        if (why.empty() || why.size() > 500) return wrong("`why` is what the person is to look at it for, in at most 500 bytes");
+        Facts::LookAt what{.number = 0, .who = openas::short_form(request.actor), .why = why, .window = window ? window->id : 0, .at = {}, .stays = request["stays"].boolean().value_or(false)};
+        if (const auto given = request["at"]) {
+            const auto four = numbers(given, 4);
+            if (!four || (*four)[2] <= 0 || (*four)[3] <= 0) return wrong("a place is [x, y, width, height], logical pixels of the window, or of the screen where there is none");
+            what.at = layout::Rect{(*four)[0], (*four)[1], (*four)[2], (*four)[3]};
+        }
+        if (!oversight_) return answer.fail(openas::error_code::not_found, "nobody is there to look");
+        const auto shown = oversight_->look_at(std::move(what));
+        answer.undo(std::format(R"({{"op":"desktop.looked","number":{}}})", shown));
+        answer.data(std::format(R"({{"version":{},"number":{},"undo":{{"op":"desktop.looked","number":{}}}}})", desktop_.version(), shown, shown));
+        return answer.result();
+    }
+    if (operation == "desktop.looked") {
+        const auto which = request["number"].integer().value_or(0);
+        if (!oversight_ || which <= 0 || !oversight_->looked(static_cast<std::uint64_t>(which))) return answer.fail(openas::error_code::not_found, std::format("nothing of number {} is shown", which));
+        answer.data(std::format(R"({{"version":{}}})", desktop_.version()));
         return answer.result();
     }
     if (operation == "desktop.ask") {

@@ -60,6 +60,10 @@ public:
     bool may_see(const openas::Actor& actor) const;   // what the person points at
     openas::Effect most(const openas::Actor& actor) const;    // what one may do unasked in a program they are brought to
     void saw(const openas::Actor& actor, std::string_view why);
+    // What an agent asks the person to look at: shown until somebody has dealt with it, or twenty seconds where it does not
+    // stay; of one who asks, the latest three. Its number.
+    std::uint64_t look_at(Facts::LookAt what);
+    bool          looked(std::uint64_t number);
     void stop(bool stops, std::string_view by);
     bool stopped() const;
     // What was done, in words; the moments that are kept, or one of them: the answers of `desktop.log` and `desktop.past`.

@@ -51,6 +51,8 @@ struct Oversight::State {
     std::uint64_t                                               read { 0 };
     std::string                                                 note;
     Clock::time_point                                           noted_until {};
+    struct Shown { Facts::LookAt what; Clock::time_point until; };
+    std::vector<Shown>                                          look_at;
 
     control::Policy policy(Role role) const {
         if (stopped || role == Role::observer) return control::policy_of(control::Level::observe, {});
@@ -98,6 +100,21 @@ void Oversight::saw(const openas::Actor& actor, std::string_view why) {
                                  .request = {}, .at = {}, .basis = "its role", .seal = {}});
     if (actor.kind == openas::Kind::person) return;
     state_->note = words_of_look(named(actor), why, state_->locale), state_->noted_until = Clock::now() + std::chrono::seconds{5};
+}
+std::uint64_t Oversight::look_at(Facts::LookAt what) {
+    auto& all = state_->look_at;
+    const auto of_them = [&](const State::Shown& each) { return each.what.who == what.who; };
+    if (std::ranges::count_if(all, of_them) >= 3) all.erase(std::ranges::find_if(all, of_them));
+    what.number = ++state_->last;
+    const auto until = what.stays ? Clock::time_point::max() : Clock::now() + std::chrono::seconds{20};
+    all.push_back({std::move(what), until});
+    (void)tells();
+    return all.back().what.number;
+}
+bool Oversight::looked(std::uint64_t number) {
+    if (std::erase_if(state_->look_at, [&](const auto& each) { return each.what.number == number; }) == 0) return false;
+    (void)tells();
+    return true;
 }
 void Oversight::ask(Asked question) { state_->asked.emplace_back(++state_->last, std::move(question)); }
 
@@ -163,6 +180,7 @@ std::optional<Clock::time_point> Oversight::look() {
 
     // What was put on record since, said while what it was about is still there; and how the desktop is now.
     const auto        facts = state.desktop.facts();
+    std::erase_if(state.look_at, [&](const auto& each) { return each.what.window && std::ranges::none_of(facts.windows, [&](const auto& w) { return w.id == each.what.window; }); });
     const auto        on = std::chrono::system_clock::now();
     const std::size_t before = state.done.size();
     for (const auto& fact : state.books.facts->read({.since = state.read, .limit = State::kKept})) {
@@ -203,12 +221,16 @@ std::optional<Clock::time_point> Oversight::tells() {
     for (const auto& [number, question] : state.asked) says.questions.push_back({.number = number, .who = std::string(named(question.actor)), .what = question.text, .why = question.why, .choices = question.choices});
     std::ranges::sort(says.questions, {}, &Question::number);
     state.desktop.trusted(std::move(says));
-    state.desktop.logged(state.books.facts->last());
+    state.desktop.logged(state.books.facts->last(), state.books.annotations->revision());
+    std::erase_if(state.look_at, [&](const auto& each) { return each.until <= now; });
+    state.desktop.look_at(state.look_at | std::views::transform(&State::Shown::what) | std::ranges::to<std::vector>());
 
     std::optional<Clock::time_point> next;
     const auto by = [&](Clock::time_point at) { next = next ? std::min(*next, at) : at; };
     for (const auto& [number, question] : state.asked) by(question.until);
     if (now < state.noted_until) by(state.noted_until);
+    for (const auto& each : state.look_at)
+        if (!each.what.stays) by(each.until);
     return next;
 }
 

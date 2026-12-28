@@ -17,16 +17,16 @@ struct Tongue {
     std::string_view      begins;                     // of a locale
     Phrases               phrases;
     std::string_view      quote, says, irreversible, external, reversible, saw;
-    std::array<Asks, 14>   asks;
+    std::array<Asks, 16>   asks;
 };
 const std::array<Tongue, 2>& tongues() {
     static const std::array<Tongue, 2> all{{
         {"zh", {.stops = "停止 Agent", .goes_on = "让 Agent 继续", .asks = "{} 请求", .yes = "允许这一次", .no = "不允许"}, "「{}」", "{0} 的理由：{1}", "做了之后不能撤回。", "它做了什么，桌面不知道，也不能撤回。", "做了之后可以撤回。", "{0} 看了你指着的东西：{1}",
          {{{"desktop.close", "关闭窗口 {window}"}, {"desktop.dismiss", "让程序 {program} 离开，连同它的窗口"}, {"desktop.input", "像你的手一样操作 {window}：{does}"}, {"desktop.move", "把窗口 {window} 移到工作区 {workspace}"},
-           {"desktop.focus", "把窗口 {window} 放到前面"}, {"desktop.place", "把窗口 {window} 放到 {at}"}, {"desktop.stand", "窗口 {window} 改为 {as}"}, {"desktop.show", "显示工作区 {workspace}"}, {"desktop.workspace", "更改工作区 {workspace}：{name} {rule}"}, {"desktop.overview", "显示整个平面"}, {"desktop.appearance", "更改明暗"}, {"desktop.stop", "停止所有 Agent"}, {"desktop.go_on", "让 Agent 继续"}, {"desktop.pointed", "看你指着的东西：{why}"}}}},
+           {"desktop.focus", "把窗口 {window} 放到前面"}, {"desktop.place", "把窗口 {window} 放到 {at}"}, {"desktop.stand", "窗口 {window} 改为 {as}"}, {"desktop.show", "显示工作区 {workspace}"}, {"desktop.workspace", "更改工作区 {workspace}：{name} {rule}"}, {"desktop.overview", "显示整个平面"}, {"desktop.appearance", "更改明暗"}, {"desktop.stop", "停止所有 Agent"}, {"desktop.go_on", "让 Agent 继续"}, {"desktop.pointed", "看你指着的东西：{why}"}, {"desktop.look_at", "请你看：{why}"}, {"desktop.looked", "收起请你看的一处"}}}},
         {"", {}, "“{}”", "{0} says why: {1}", "Once done it cannot be taken back.", "What it does is not known to the desktop, and cannot be taken back.", "It can be taken back.", "{0} looked at what you point at: {1}",
          {{{"desktop.close", "Close the window {window}"}, {"desktop.dismiss", "Let the program {program} go, and its windows with it"}, {"desktop.input", "Use {window} as your hand would: {does}"}, {"desktop.move", "Move the window {window} to workspace {workspace}"},
-           {"desktop.focus", "Bring the window {window} to the front"}, {"desktop.place", "Put the window {window} at {at}"}, {"desktop.stand", "Have the window {window} {as}"}, {"desktop.show", "Show workspace {workspace}"}, {"desktop.workspace", "Change workspace {workspace}: {name} {rule}"}, {"desktop.overview", "Show the whole plane"}, {"desktop.appearance", "Change between light and dark"}, {"desktop.stop", "Stop every agent"}, {"desktop.go_on", "Let the agents go on"}, {"desktop.pointed", "Look at what you point at: {why}"}}}},
+           {"desktop.focus", "Bring the window {window} to the front"}, {"desktop.place", "Put the window {window} at {at}"}, {"desktop.stand", "Have the window {window} {as}"}, {"desktop.show", "Show workspace {workspace}"}, {"desktop.workspace", "Change workspace {workspace}: {name} {rule}"}, {"desktop.overview", "Show the whole plane"}, {"desktop.appearance", "Change between light and dark"}, {"desktop.stop", "Stop every agent"}, {"desktop.go_on", "Let the agents go on"}, {"desktop.pointed", "Look at what you point at: {why}"}, {"desktop.look_at", "Ask you to look: {why}"}, {"desktop.looked", "Put away what you were asked to look at"}}}},
     }};
     return all;
 }

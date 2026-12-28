@@ -63,7 +63,7 @@ struct Interface::State {
     bool                   drew { false };            // some window is drawn where the facts do not have it
     std::vector<std::string> troubles;
     std::size_t            noticed { 0 };
-    std::vector<Row>       notices;
+    std::vector<Row>       notices;                   // what went wrong, for as long as it takes to read
     std::vector<std::unique_ptr<Shown>> shown;
 
     // An empty desktop, until it has said what is there.
@@ -84,10 +84,49 @@ struct Interface::State {
         : ground{ground}, over{over}, options{std::move(given)}, plugins{workbench::HostOptions{.product = "odesk", .gives = {std::string(workbench::workbench_interface), "desk@1"}}} {}
 
     void trouble(std::string what) {
-        notices.push_back({std::format("notice-{}", ++noticed), Value{}.set("text", what).set("tone", std::string("danger"))});
+        const auto id = std::format("notice-{}", ++noticed);
+        notices.push_back({id, notice_of(id, what, "danger")});
         if (notices.size() > 5) notices.erase(notices.begin());
         troubles.push_back(std::move(what));
-        put("notices", notices);
+        shows_notices();
+        over.ambient_after(omui::seconds(8), [this, id] { dismisses(id); });
+    }
+    static Value notice_of(std::string id, std::string text, std::string tone) {
+        return Value{}.set("id", std::move(id)).set("text", std::move(text)).set("tone", std::move(tone)).set("name", std::string{}).set("participant", 0).set("window", 0).set("number", 0);
+    }
+    // What agents ask the person to look at, then what went wrong.
+    void shows_notices() {
+        std::vector<Row> all;
+        each_look_at([&](const Value& one) {
+            const auto id = std::format("look-at-{}", static_cast<std::int64_t>(number_of(one, "number")));
+            const auto who = text_of(one, "who");
+            all.push_back({id, notice_of(id, text_of(one, "why"), "text").set("name", name_of(who)).set("participant", participant_of(who)).set("window", static_cast<std::int64_t>(number_of(one, "window"))).set("number", static_cast<std::int64_t>(number_of(one, "number")))});
+        });
+        all.append_range(notices);
+        put("notices", all);
+    }
+    void dismisses(std::string_view id) {
+        if (std::erase_if(notices, [&](const Row& each) { return each.key == id; })) return shows_notices();
+        if (constexpr std::string_view kLookAt = "look-at-"; desk && id.starts_with(kLookAt)) desk->ask(std::format(R"({{"op":"desktop.looked","number":{}}})", id.substr(kLookAt.size())));
+    }
+    void each_look_at(const auto& does) const {
+        if (const auto* const all = facts.all.get("look_at"); all && all->list())
+            for (const auto& each : *all->list()) does(each);
+    }
+    // One who has a place here, by who they are: their name, and the number that is their colour everywhere.
+    const Value* place_of(std::string_view actor) const {
+        const auto* const all = facts.all.get("places");
+        if (!all || !all->list()) return nullptr;
+        const auto found = std::ranges::find(*all->list(), actor, [](const Value& one) { return text_of(one, "actor"); });
+        return found == all->list()->end() ? nullptr : &*found;
+    }
+    std::string name_of(std::string_view actor) const {
+        const auto* const place = place_of(actor);
+        return place ? text_of(*place, "name") : std::string(actor);
+    }
+    std::int64_t participant_of(std::string_view actor) const {
+        const auto* const place = place_of(actor);
+        return place ? std::ranges::count_if(facts.all.get("places")->list()->data(), place, [](const Value& one) { return text_of(one, "actor").starts_with("agent:"); }) : 0;
     }
     // A list's rows in both layers, where they are others.
     void put(std::string_view name, const std::vector<Row>& rows) {
@@ -110,6 +149,13 @@ struct Interface::State {
         std::string       line = given.size() > 2 ? std::format(R"({{"op":{},{})", mlibs::quote::json(operation), given.substr(1)) : std::format(R"({{"op":{}}})", mlibs::quote::json(operation));
         desk->ask(std::move(line), [this](const Answer& answer) {
             if (!answer.done) trouble(answer.error.empty() ? std::string("the desktop did not do it") : answer.error);
+        });
+    }
+    void remarks(std::int64_t window, const std::string& text) {
+        if (!desk || text.empty()) return;
+        opens({});
+        desk->ask(std::format(R"({{"op":"annotate","subject":"desktop","at":"{}","text":{}}})", window ? std::format("window/{}", window) : std::string{}, mlibs::quote::json(text)), [this](const Answer& answer) {
+            if (!answer.done) trouble(answer.error);
         });
     }
     [[nodiscard]] bool standing(std::string_view id, std::string_view place) const {
@@ -140,6 +186,8 @@ struct Interface::State {
                                       looks_at(plays && looked + 1 >= moments.size() ? 0 : looked);
                                       return plays_on(), Value{};
                                   });
+        (void)runtime.verbs().add({.name = "interface.dismiss", .summary = "Put a notice away", .effect = omui::Effect::reversible, .answer = {}, .args = {{"id", "string"}}, .person = true},
+                                  [this](const Value& args) -> omui::VerbResult { return dismisses(text_of(args, "id")), Value{}; });
         (void)runtime.verbs().add({.name = "interface.close", .summary = "Shut the view that is open", .effect = omui::Effect::reversible, .answer = {}, .args = {}, .person = true},
                                   [this](const Value&) -> omui::VerbResult { return opens({}), Value{}; });
     }
@@ -149,7 +197,12 @@ struct Interface::State {
         auto& set = omui::palette::command_set("desktop");
         const auto asks_it = [this](const omui::palette::Call& call) -> omui::palette::Outcome { return asks(call.operation, call.args), omui::palette::Outcome{}; };
         if (std::ranges::none_of(set.commands(), [](const auto& command) { return command.source == "desktop"; })) set.add_catalog("desktop", desktop_catalog::catalog, asks_it);
-        set.remove("windows");
+        set.remove("windows"), set.remove("remarks");
+        // Something said to whoever works here, at the window in front; they find it among the desktop's remarks.
+        const auto* const front = facts.all.get("front");
+        const auto        window = front ? static_cast<std::int64_t>(number_of(*front, "window")) : 0;
+        set.add({.id = "remark", .source = "remarks", .operation = "remark", .title = window ? omui::translate("find.remark", Value{}.set("window", text_of(*front, "title"))) : omui::translate("find.remark.desktop", Value{}), .keywords = "agent remark note tell say", .params = {{.name = "text", .type = "string", .doc = omui::translate("find.remark.text", Value{}), .values = {}}}, .effect = omui::Effect::reversible},
+                [this, window](const omui::palette::Call& call) -> omui::palette::Outcome { return remarks(window, text_of(call.args, "text")), omui::palette::Outcome{}; });
         const auto* const all = facts.all.get("windows");
         if (!all || !all->list()) return;
         for (const auto& each : *all->list()) {
@@ -223,9 +276,27 @@ struct Interface::State {
         frames.shows = [this](const omui::Showing& what) { return drawn(what); };
         return frames;
     }
+    // What agents ask the person to look at, outlined in the colour of who asks.
+    Element outlines() {
+        return omui::painter({.id = "look_at", .width = kWhole, .height = kWhole, .paint = [this](omui::PaintContext& ctx) {
+            (void)moved.get();
+            each_look_at([&](const Value& one) {
+                const auto window = static_cast<std::uint64_t>(number_of(one, "window"));
+                const auto place = window ? drawn_at(window) : std::optional{omui::Rect{0, 0, ctx.size.width, ctx.size.height}};
+                if (!place) return;
+                auto at = *place;
+                if (const auto* const part = one.get("at"); part && part->list() && part->list()->size() == 4) {
+                    const auto four = [&](std::size_t n) { return static_cast<float>((*part->list())[n].as_double()); };
+                    at = {at.x + four(0), at.y + four(1), four(2), four(3)};
+                }
+                ctx.list.stroke_round_rect({at.x + 1.5f, at.y + 1.5f, at.width - 3, at.height - 3}, omui::CornerRadii::all(6), 3, omui::Paint::solid(omui::agent_ink(ctx.theme, static_cast<std::size_t>(participant_of(text_of(one, "who"))))));
+            });
+            if (ways.moving(ctx.services.now().count())) ctx.services.invalidate_paint(ctx.node);
+        }});
+    }
     Element upper() {
         return omui::stack({.id = "over", .width = kWhole, .height = kWhole},
-                           {ways_frames(),
+                           {ways_frames(), outlines(),
                             omui::column({.id = "over.page", .width = kWhole, .height = kWhole},
                                          {omui::column({.id = "bar", .width = kWhole, .height = static_cast<float>(options.bar), .shrink = 0.0f}, {omui::dynamic([this] { return (void)places.get(), omui::untracked([&] { return all_at("bar"); }); })}),
                                           omui::stack({.id = "views", .width = kWhole, .min_height = 0.0f, .grow = 1.0f},
@@ -269,7 +340,7 @@ struct Interface::State {
                         if (const auto* const number = each.get(key)) rows.push_back({std::format("{}-{}", key, number->as_int()), each});
                 put(name, rows);
             }
-            shows_agents();
+            shows_agents(), shows_notices();
         });
         if (const auto log = static_cast<std::uint64_t>(number_of(facts.all, "log")); log != asked_log) asked_log = log, reads_log();
         if (looks_back()) reads_past();
@@ -320,6 +391,9 @@ struct Interface::State {
         std::uint64_t id = 0;
         const auto    digits = std::string_view(what.target.at).substr(7);
         std::from_chars(digits.data(), digits.data() + digits.size(), id);
+        return drawn_at(id);
+    }
+    std::optional<omui::Rect> drawn_at(std::uint64_t id) const {
         const auto rect_of = [](const Rect& r) { return omui::Rect{static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(r.width), static_cast<float>(r.height)}; };
         for (const auto& each : ways.at(over.now().count()))
             if (each.window == id) return rect_of(each.at);

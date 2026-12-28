@@ -305,6 +305,51 @@ UTest Agent__ThePersonIsAskedAndStopsThem{"Agent.ThePersonIsAskedAndStopsThem", 
     expect(question() == 0 && !records.empty() && records.front()["data"]["unanswered"] == true);
 }};
 
+UTest Agent__ThePersonIsShownNotTakenThere{"Agent.ThePersonIsShownNotTakenThere", tag{"agent"}, [] {
+    using odesk::agent::Role;
+    Table      table;
+    auto       letter = std::make_unique<Program>(*table.desktop, "Letter", 0xffff0000);
+    Program    notes{*table.desktop, "Notes", 0xff00ff00};
+    const auto facts = table.desktop->facts();
+    const auto window = std::ranges::find(facts.windows, "Letter", &odesk::Facts::Window::title)->id;
+    const auto front = std::ranges::find(facts.windows, true, &odesk::Facts::Window::focused)->id;
+    odesk::agent::Oversight oversight{*table.desktop};
+    odesk::agent::DesktopSubject subject{*table.desktop, &oversight};
+    const auto as = [&](openas::Actor actor, Role role) {
+        const auto& books = oversight.books();
+        table.session = std::make_unique<meng::agent::SubjectSession>(std::vector<meng::agent::Subject*>{&subject}, meng::agent::SessionOptions{.access = oversight.admits(actor, role), .actor = actor, .facts = books.facts, .changes = books.changes, .annotations = books.annotations, .approvals = books.approvals});
+    };
+    as({openas::Kind::agent, "ada", {}}, Role::ordinary);
+    const auto shown = table.ask({{"op", "desktop.look_at"}, {"window", window}, {"at", {10, 20, 100, 40}}, {"why", "Two dates do not agree"}, {"stays", true}});
+    expect(shown["exit"] == 0 && shown["undo"]["op"] == "desktop.looked") << shown.dump();
+    const auto now = table.ask({{"op", "desktop.state"}});
+    expect(now["look_at"].size() == 1 && now["look_at"][0]["who"] == "agent:ada" && now["look_at"][0]["window"] == window && now["look_at"][0]["at"] == Json({10, 20, 100, 40})) << now["look_at"].dump();
+    expect(now["front"]["window"] == front) << "nothing was brought forward";
+    expect(table.ask({{"op", "desktop.look_at"}, {"window", window}})["exit"] != 0) << "it says why";
+    expect(table.ask({{"op", "desktop.look_at"}, {"why", "x"}, {"at", {1, 2}}})["exit"] != 0);
+    // Of one who asks, the latest three.
+    for (const auto* const why : {"one", "two", "three"}) expect(table.ask({{"op", "desktop.look_at"}, {"why", why}})["exit"] == 0);
+    const auto three = table.ask({{"op", "desktop.state"}})["look_at"];
+    expect(three.size() == 3 && three[0]["why"] == "one") << three.dump();
+    expect(table.ask({{"op", "desktop.looked"}, {"number", three[0]["number"]}})["exit"] == 0 && table.desktop->facts().look_at.size() == 2);
+    expect(table.ask({{"op", "desktop.looked"}, {"number", three[0]["number"]}})["exit"] != 0) << "once";
+
+    // What the person says to it is a remark at the window, and whoever waits is told that there is one.
+    oversight.look();
+    const auto before = table.desktop->facts().remarks;
+    as({openas::Kind::person, {}, {}}, {});
+    expect(table.ask({{"op", "annotate"}, {"subject", "desktop"}, {"at", std::format("window/{}", window)}, {"text", "The second is right"}})["exit"] == 0);
+    oversight.look();
+    expect(table.desktop->facts().remarks != before);
+    as({openas::Kind::agent, "ada", {}}, Role::ordinary);
+    expect(table.ask({{"op", "annotations"}, {"subject", "desktop"}})["annotations"].dump().contains("The second is right"));
+
+    // One about a window goes with the window.
+    expect(table.ask({{"op", "desktop.look_at"}, {"window", window}, {"why", "gone soon"}, {"stays", true}})["exit"] == 0);
+    letter.reset();
+    expect(sooner([&] { return oversight.look(), std::ranges::none_of(table.desktop->facts().look_at, [&](const auto& one) { return one.window == window; }); }));
+}};
+
 UTest Agent__AQuestionIsSaidSoThatOneCanDecide{"Agent.AQuestionIsSaidSoThatOneCanDecide", tag{"agent"}, [] {
     const odesk::Facts facts{.windows = {{.id = 3, .run = 1, .title = "A letter"}}, .programs = {{.run = 1, .name = "notes", .actor = {}, .confined = {}}}};
     const auto asked = [&](std::string operation, openas::Effect effect, std::string request, std::string_view locale) {

@@ -55,7 +55,16 @@ struct Shape {
     bool          seen { false }, shown { false };                         // drawn now; by the facts
     std::uint32_t wide { 0 }, high { 0 };                                  // the size its program was told
     // Its last picture.
-    std::vector<std::uint32_t>    pixels;                                  // a copy: whoever drew it may do with its own as it likes
+    struct Last {
+        std::shared_ptr<link::Shared> memory;
+        std::uint64_t                 offset { 0 };
+        std::uint32_t                 stride { 0 };
+        bool                          whole { false };                     // all of it is this picture's, nothing the one's before
+    } last;
+    picture::Rows                 rows;                                    // read where it is drawn, at its size and opaque
+    std::vector<std::uint32_t>    pixels;                                  // else a copy, made when it is first asked for
+    std::vector<std::uint8_t>     blocks;                                  // of the copy, where there is something
+    std::vector<Rect>             unread;                                  // of the last one, what is not in the copy yet
     std::int32_t                  across { 0 }, down { 0 };
     std::optional<std::uint64_t>  waits;
     std::uint64_t                 frames { 0 };
@@ -125,6 +134,7 @@ struct Desktop::State {
     std::set<std::uint32_t>                 held, swallowed;               // keys, by their code; those the desktop took for itself
     std::int32_t                            x { 0 }, y { 0 }, held_x { 0 }, held_y { 0 };
     std::optional<Hand>                     hand;
+    std::vector<Facts::LookAt>              look_at;                       // what agents ask a person to look at
     std::vector<Presented>                  presented;                     // where the interface draws windows that are on their way
     struct Waits { Presented at; std::uint64_t version { 0 }; std::chrono::steady_clock::time_point until; };
     std::vector<Waits>                      waiting;                       // … and those it has not heard of yet: where they were
@@ -154,6 +164,7 @@ struct Desktop::State {
     std::array<Own, 2>                      two;
     std::size_t                             draws { 0 };
     std::optional<Flight>                   flight;
+    picture::Together                       together;
     std::uint64_t                           frames { 0 };
     std::uint32_t                           owned { 0 };
     bool                                    dirty { false };
@@ -299,17 +310,19 @@ struct Desktop::State {
         if (!s) return;
         const auto wide = static_cast<std::int32_t>(f.width), high = static_cast<std::int32_t>(f.height);
         const bool other = s->across != wide || s->down != high;
-        if (other) s->across = wide, s->down = high, s->pixels.assign(std::size_t{f.width} * f.height, 0);
+        if (other) s->across = wide, s->down = high, s->pixels.clear(), s->unread.clear();
         auto changed = other || f.changed.empty() ? std::vector<Rect>{{0, 0, wide, high}} : rects_of(f.changed);
-        const auto memory = p.memories.at(f.memory);
-        for (auto& r : changed) {
-            r = meet(r, {0, 0, wide, high});
-            for (auto y = r.y; y < r.y + r.height; ++y) {
-                const auto row = std::span(s->pixels).subspan(static_cast<std::size_t>(y) * f.width + static_cast<std::size_t>(r.x), static_cast<std::size_t>(r.width));
-                if (!memory->read(f.offset + std::uint64_t{f.stride} * static_cast<std::uint64_t>(y) + static_cast<std::uint64_t>(r.x) * 4, std::as_writable_bytes(row)))
-                    throw link::Misfit{"a memory is shorter than it was"};
-            }
-        }
+        for (auto& r : changed) r = meet(r, {0, 0, wide, high});
+        const bool all = std::ranges::contains(changed, Rect{0, 0, wide, high});
+        if (!all) reads(*s);                                               // what stays of the one before is taken while it lies there
+        s->last = {p.memories.at(f.memory), f.offset, f.stride, all};
+        // It lies there until the next is shown, and is read when it is drawn. That all of it is there is known now.
+        std::array<std::byte, 4> end;
+        if (!s->last.memory->read(f.offset + std::uint64_t{f.stride} * (f.height - 1) + (f.width - 1) * 4ull, end)) throw link::Misfit{"a memory is shorter than it was"};
+        s->rows = [last = s->last](std::int32_t x, std::int32_t y, std::span<std::uint32_t> into) {
+            if (!last.memory->read(last.offset + std::uint64_t{last.stride} * static_cast<std::uint64_t>(y) + static_cast<std::uint64_t>(x) * 4, std::as_writable_bytes(into))) std::ranges::fill(into, 0u);
+        };
+        s->unread = changed;
         s->waits = f.number;
         if (!s->seen) return;
         if (other || s->at.width != wide || s->at.height != high) return damage(s->at);
@@ -736,7 +749,7 @@ struct Desktop::State {
     std::chrono::steady_clock::time_point asked_at;
     bool                                  by_person { false };             // a person's own device moved the pointer last
     std::vector<Said>                     answers;
-    std::uint64_t                         logged { 0 };
+    std::uint64_t                         logged { 0 }, remarks { 0 };
     std::int32_t                          person_x { 0 }, person_y { 0 };  // where a person's own device put the pointer last
     static Rect rect_of(const trusted::Panel& panel) { return {panel.at.x, panel.at.y, panel.at.width, panel.at.height}; }
     bool                                  dark_ { false };
@@ -1059,6 +1072,14 @@ struct Desktop::State {
         });
         return out;
     }
+    // The copy of a picture as it is now.
+    void reads(Shape& s) {
+        if (s.pixels.empty()) s.pixels.assign(static_cast<std::size_t>(s.across) * static_cast<std::size_t>(s.down), 0), s.blocks.clear(), s.unread = {{0, 0, s.across, s.down}};
+        for (const auto& r : std::exchange(s.unread, {})) {
+            for (auto y = r.y; y < r.y + r.height; ++y) s.rows(r.x, y, std::span(s.pixels).subspan(static_cast<std::size_t>(y) * static_cast<std::size_t>(s.across) + static_cast<std::size_t>(r.x), static_cast<std::size_t>(r.width)));
+            if (!s.framed) picture::look_at_blocks(s.blocks, {s.pixels.data(), static_cast<std::uint32_t>(s.across), s.across, s.down}, r);
+        }
+    }
     std::vector<picture::Piece> pieces() {
         std::vector<picture::Piece> all{{.at = whole(), .colour = plane.view() == layout::View::wuxian ? options.style.ground : options.style.space}};
         if (plane.view() == layout::View::wuxian)
@@ -1073,7 +1094,7 @@ struct Desktop::State {
             all.push_back({.at = rect_of(*panel), .pixels = picture::Pixels{panel->pixels.data(), static_cast<std::uint32_t>(panel->at.width), panel->at.width, panel->at.height}, .opaque = false});
         return all;
     }
-    void shows(std::vector<picture::Piece>& all, const Program& p, const Shape& s) {
+    void shows(std::vector<picture::Piece>& all, const Program& p, Shape& s) {
         const auto title = Rect{s.around.x, s.around.y, s.around.width, s.at.y - s.around.y};
         if (s.window && title.height > 0) {
             const bool on = typed_to.program == p.number && plane.focused() == s.window;
@@ -1087,8 +1108,10 @@ struct Desktop::State {
             all.push_back({.at = {title.x + title.width - title.height + inset, title.y + inset, mark.width, mark.height}, .pixels = picture::Pixels{mark.pixels.data(), static_cast<std::uint32_t>(mark.width), mark.width, mark.height}, .opaque = false, .opacity = s.opacity});
         } else if (!s.window && s.framed) all.push_back({.at = s.around, .colour = options.style.edge});
         if (none(s.at)) return;
-        if (s.pixels.empty()) return s.layer == Shape::Layer::windows ? all.push_back({.at = s.at, .colour = kNothing, .opacity = s.opacity}) : void();
-        all.push_back({.at = s.at, .colour = s.layer == Shape::Layer::windows ? kNothing : 0, .pixels = picture::Pixels{s.pixels.data(), static_cast<std::uint32_t>(s.across), s.across, s.down}, .opaque = s.framed, .opacity = s.opacity});
+        if (!s.rows) return s.layer == Shape::Layer::windows ? all.push_back({.at = s.at, .colour = kNothing, .opacity = s.opacity}) : void();
+        if (s.last.whole && s.framed && s.opacity >= 1 && s.at.width == s.across && s.at.height == s.down) return void(all.push_back({.at = s.at, .rows = &s.rows}));
+        reads(s);
+        all.push_back({.at = s.at, .colour = s.layer == Shape::Layer::windows ? kNothing : 0, .pixels = picture::Pixels{s.pixels.data(), static_cast<std::uint32_t>(s.across), s.across, s.down, s.framed ? nullptr : s.blocks.data()}, .opaque = s.framed, .opacity = s.opacity});
     }
     void compose() {
         if (!dirty || flight || !screen || width == 0) return;
@@ -1109,7 +1132,7 @@ struct Desktop::State {
             below->say(provider::Memory{into.number, into.memory->bytes().size()}, std::span(&into.memory->file(), 1));
         }
         const auto all = pieces();
-        for (const auto& r : into.stale) picture::draw(all, reinterpret_cast<std::uint32_t*>(into.memory->bytes().data()), width, r);
+        for (const auto& r : into.stale) picture::draw(all, reinterpret_cast<std::uint32_t*>(into.memory->bytes().data()), width, r, &together);
         Frame f{.display = screen, .number = next.number, .memory = into.number, .stride = stride, .width = static_cast<std::uint32_t>(width), .height = static_cast<std::uint32_t>(height)};
         f.changed = packed(into.stale);
         into.stale.clear();
@@ -1417,7 +1440,7 @@ std::uint64_t Desktop::version() const {
 Facts Desktop::facts() const {
     auto& state = *state_;
     const std::lock_guard held{state.mutex};
-    Facts out{.version = state.version, .view = std::string(openwx::name(state.plane.view())), .camera = state.plane.camera(), .screen = {}, .trusted = {}, .dark = state.dark_, .stopped = state.own_words.stopped, .waiting = state.own_words.questions.size(), .log = state.logged, .workspaces = {}, .windows = {}, .programs = {}, .places = {}};
+    Facts out{.version = state.version, .view = std::string(openwx::name(state.plane.view())), .camera = state.plane.camera(), .screen = {}, .trusted = {}, .dark = state.dark_, .stopped = state.own_words.stopped, .waiting = state.own_words.questions.size(), .log = state.logged, .remarks = state.remarks, .look_at = state.look_at, .workspaces = {}, .windows = {}, .programs = {}, .places = {}};
     for (const auto& each : state.listens) out.places.push_back({each->path, each->run});
     const auto screen = out.screen = state.size();
     if (!state.strip.pixels.empty()) out.trusted = state.logical(State::rect_of(state.strip));
@@ -1548,6 +1571,14 @@ void Desktop::room(const layout::Insets& kept) {
     state_->arranged();
     state_->ring();
 }
+void Desktop::look_at(std::vector<Facts::LookAt> all) {
+    const std::lock_guard held{state_->mutex};
+    if (state_->look_at == all) return;
+    state_->look_at = std::move(all);
+    ++state_->version;
+    state_->ring();
+}
+
 void Desktop::trusted(Trusted says) {
     const State::Holding held{*state_};
     if (says == state_->own_words) return;
@@ -1563,10 +1594,10 @@ std::vector<Said> Desktop::said() {
     const State::Holding held{*state_};
     return std::exchange(state_->answers, {});
 }
-void Desktop::logged(std::uint64_t last) {
+void Desktop::logged(std::uint64_t last, std::uint64_t remarks) {
     const State::Holding held{*state_};
-    if (last == state_->logged) return;
-    state_->logged = last, ++state_->version;
+    if (last == state_->logged && remarks == state_->remarks) return;
+    state_->logged = last, state_->remarks = remarks, ++state_->version;
     state_->ring();
 }
 Desktop::Pointed Desktop::pointed() const {

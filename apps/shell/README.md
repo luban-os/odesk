@@ -14,7 +14,8 @@ odesk-shell --plugins=DIR   # other plugins (a directory of them)
 | `find` | `find` | One field for windows, programs and everything the desktop can do |
 | `watch` | `views` | Each agent and what it did last; what was done lately |
 | `replay` | `views` | The desktop as it was, one moment after another |
-| `notices` | `notices` | What went wrong with something asked |
+| `notices` | `notices` | What an agent asks the person to look at, outlined where it is; what went wrong with something asked |
+| `ground` | `ground` | An empty workspace: the time, its name, how to begin |
 
 - **What a person sees an agent can ask.** A view is given the desktop's facts and lists and does its operations, by name, and nothing else ([`src/layers.cppm`](src/layers.cppm) lists them).
 - **It holds no facts.** Started again, it reads them and goes on. It has no file and no network but what the desktop gives it.

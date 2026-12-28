@@ -68,6 +68,15 @@ struct Facts {
         std::string path;
         Run         run;
     };
+    // What an agent asks the person to look at: a window, a rectangle of the screen, or the whole.
+    struct LookAt {
+        std::uint64_t               number { 0 };
+        std::string                 who, why;
+        WindowId                    window { 0 };             // 0: of no window
+        std::optional<layout::Rect> at;                       // of the window's place, or of the screen where it is of none
+        bool                        stays { false };          // until somebody has dealt with it; others go by themselves
+        bool operator==(const LookAt&) const = default;
+    };
     std::uint64_t          version { 0 };             // another whenever anything here is
     std::string            view;                      // "workspace" or "wuxian"
     layout::Camera         camera;
@@ -77,6 +86,8 @@ struct Facts {
     bool                   stopped { false };         // the agents are, by the person
     std::size_t            waiting { 0 };             // questions that wait for them
     std::uint64_t          log { 0 };                 // the last that was put on record (`Desktop::logged`)
+    std::uint64_t          remarks { 0 };             // another whenever somebody remarked something, or a remark was settled
+    std::vector<LookAt>    look_at;
     std::vector<Workspace> workspaces;
     std::vector<Window>    windows;
     std::vector<Program>   programs;
@@ -165,6 +176,10 @@ public:
     // Whoever waits in `turn` is let go.
     void wake();
 
+    // What the person is asked to look at now, all of it: those of a window that is gone are gone with it. Shown by whoever
+    // draws the interface.
+    void look_at(std::vector<Facts::LookAt> all);
+
     Facts         facts() const;
     std::uint64_t version() const;
 
@@ -209,7 +224,7 @@ public:
     void              trusted(Trusted says);
     std::vector<Said> said();                         // since it was last asked; `turn` ends when there is something
     // Something was put on record, whose number this is: whoever waits for what is other is told.
-    void              logged(std::uint64_t last);
+    void              logged(std::uint64_t last, std::uint64_t remarks = 0);
     // What the person points at, where their own hand put the pointer last, and is typed to.
     struct Pointed {
         WindowId      window { 0 }, typed_to { 0 };
