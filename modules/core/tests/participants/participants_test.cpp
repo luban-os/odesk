@@ -395,7 +395,8 @@ UTest Participants__AWindowIsSeenAloneBehindOthers{"Participants.AWindowIsSeenAl
     expect(has(whole, 0xff445566) && !has(alone, 0xff445566) && has(alone, 0xff112233)) << "nothing of the one before it is in its picture";
     // And it is worked in there, while the person has the other before them.
     expect(room.does({.who = "agent:ada", .window = behind, .steps = {Act::Point{300, 200}, Act::Press{button::left}}}).why.empty());
-    expect(sooner([&] { return notes.count("lets_go 1 300,200") == 1; }) && room.desktop->pointed().typed_to == before && mail.count("lets_go") == 1);
+    expect(sooner([&] { return notes.count("lets_go 1 300,200") == 1 && mail.count("lets_go") == 1; })) << notes.count("lets_go 1 300,200") << " " << notes.count("lets_go") << " " << mail.count("lets_go");
+    expect(room.desktop->pointed().typed_to == before) << room.desktop->pointed().typed_to;
     const auto gone = room.does({.who = "agent:ada", .window = 99, .steps = {Act::Point{1, 1}}});
     expect(!gone.why.empty() && gone.steps == 0);
     expect(room.desktop->put_away(behind, true));

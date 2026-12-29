@@ -50,6 +50,8 @@ Each who works here has a pointer, a keyboard and a clipboard of their own: the 
 The screens lie beside one another as the person put them (`desktop.screen`), and touch. The first has the interface. In the workspace view each shows a workspace of its own; upon the plane there is one camera, and the plane goes on from one screen to the next.
 
 - Each is drawn by itself, at its own density and pace; one that is slow holds up no other. A window is as sharp as the screen that has the most of it.
+- What a workspace arranges stays upon the screen that shows it: a row of windows that is longer goes on past the edge unseen, not upon the next screen. A window that lies free is drawn upon both where it lies across the edge.
+- What the desktop asks its person is upon every screen. Where there is no interface the desktop draws the agents' pointers itself, with their names.
 - A window carried over the edge goes into the workspace the other screen shows. A workspace that is asked for where another screen has it changes places with what this one showed.
 - A screen that is unplugged takes nothing with it: its workspace is a key away, and comes up there again when it is back.
 - What the desktop asks its person is seen on every one, and answered on any.

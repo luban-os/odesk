@@ -142,8 +142,9 @@ public:
         if (!kept.is_object()) return;
         if (const auto it = kept.find("first"); it != kept.end() && it->is_string()) first = *it;
         if (const auto it = kept.find("at"); it != kept.end() && it->is_object())
-            for (const auto& [id, place] : it->items())
-                if (place.is_array() && place.size() == 2 && place[0].is_number() && place[1].is_number()) at[id] = {place[0].get<double>(), place[1].get<double>()};
+            for (auto each = it->begin(); each != it->end(); ++each)
+                if (const auto& place = *each; place.is_array() && place.size() == 2 && place[0].is_number() && place[1].is_number())
+                    at[each.key()] = {place[0].template get<double>(), place[1].template get<double>()};
     }
     // As they lie now, where there are several.
     void look(const odesk::Desktop& desktop) {

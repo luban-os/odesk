@@ -411,7 +411,7 @@ struct Interface::State {
     }
 
     // The pointers agents have of their own, each where it is in its window: it goes along with that. Drawn as every participant
-    // is (omui's agent presence), by who it is and in their colour.
+    // is (omui's agent presence), by who it is and in their colour. One upon another screen the desktop draws itself.
     void shows_pointers() {
         auto* const presence = over.kernel_books().presence.get();
         const auto* const all = facts.all.get("participants");
@@ -419,17 +419,25 @@ struct Interface::State {
         const double now = over.now().count();
         std::vector<std::string> here;
         for (const auto& each : all && all->list() ? *all->list() : std::vector<Value>{}) {
-            const auto        who = text_of(each, "who");
-            const auto* const at = each.get("at");
-            const auto        window = std::ranges::find(facts.windows, static_cast<std::uint64_t>(number_of(each, "window")), &Facts::Window::id);
-            if (!at || !at->list() || at->list()->size() != 2 || window == facts.windows.end()) continue;
-            presence->point(who, meng::agent::Pointed{.target = {"desktop", std::format("window/{}", window->id)}, .place = {.at = {(*at->list())[0].as_double() - window->at.x, (*at->list())[1].as_double() - window->at.y}, .count = 2}, .time = {}, .doing = text_of(each, "does")}, now);
+            const auto who = text_of(each, "who");
+            const auto place = place_in(each);
+            if (!place) continue;
+            presence->point(who, meng::agent::Pointed{.target = {"desktop", std::format("window/{}", static_cast<std::uint64_t>(number_of(each, "window")))}, .place = *place, .time = {}, .doing = text_of(each, "does")}, now);
             here.push_back(who);
         }
         for (const auto& who : std::exchange(pointing, here))
             if (!std::ranges::contains(here, who)) presence->point(who, std::nullopt, now);
     }
     std::vector<std::string> pointing;                                     // those who had one
+    // Where in its window a participant's pointer is, where it is upon this screen.
+    std::optional<meng::agent::Place> place_in(const Value& participant) const {
+        const auto* const at = participant.get("at");
+        const auto        window = std::ranges::find(facts.windows, static_cast<std::uint64_t>(number_of(participant, "window")), &Facts::Window::id);
+        if (!at || !at->list() || at->list()->size() != 2 || window == facts.windows.end()) return std::nullopt;
+        const auto x = (*at->list())[0].as_double(), y = (*at->list())[1].as_double();
+        if (x < 0 || y < 0 || x >= over.size().width || y >= over.size().height) return std::nullopt;
+        return meng::agent::Place{.at = {x - window->at.x, y - window->at.y}, .count = 2};
+    }
 
     // An agent's act as it is done: its pointer goes to the window it is about, and the window answers (workbench.view).
     bool first_read { false };
@@ -452,6 +460,10 @@ struct Interface::State {
         meng::agent::Act act{.actor = actor, .kind = text_of(what, "outcome") == "needs-answer" ? ActKind::ask : !well ? ActKind::refuse : kind == kinds.end() ? ActKind::look : kind->second, .operation = operation, .targets = {}, .intent = text_of(what, "words"), .text = text_of(what, "words"), .at = now};
         if (operation == "desktop.look_at" && well) act.targets.push_back({"desktop", std::format("look_at/{}", actor)});
         else if (window > 0) act.targets.push_back({"desktop", std::format("window/{}", window)});
+        // What its own hand did is seen where that hand is.
+        if (const auto* const all = facts.all.get("participants"); operation == "desktop.input" && all && all->list())
+            for (const auto& each : *all->list())
+                if (text_of(each, "who") == actor && static_cast<std::int64_t>(number_of(each, "window")) == window) act.place = place_in(each).value_or(meng::agent::Place{});
         act.number = acts->begin(act), act.ended = now;
         acts->end(act);
     }
@@ -483,7 +495,11 @@ struct Interface::State {
         return omui::Rect{at->x + static_cast<float>(what.place->at[0]), at->y + static_cast<float>(what.place->at[1]), 0, 0};
     }
     std::optional<omui::Rect> drawn_at(std::uint64_t id) const {
-        const auto rect_of = [](const Rect& r) { return omui::Rect{static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(r.width), static_cast<float>(r.height)}; };
+        // What lies upon another screen is not here: these layers are the first one's.
+        const auto rect_of = [size = over.size()](const Rect& r) -> std::optional<omui::Rect> {
+            if (r.x + r.width <= 0 || r.y + r.height <= 0 || r.x >= size.width || r.y >= size.height) return std::nullopt;
+            return omui::Rect{static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(r.width), static_cast<float>(r.height)};
+        };
         for (const auto& each : ways.at(over.now().count()))
             if (each.window == id) return rect_of(each.at);
         for (const auto& each : facts.windows)

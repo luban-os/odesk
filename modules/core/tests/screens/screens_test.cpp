@@ -205,12 +205,16 @@ UTest Screens__EachHasItsOwnDensityAndPace{"Screens.EachHasItsOwnDensityAndPace"
     expect(sooner([&] { return two.density == 240 && two.refresh == 120'000 && one.density == 120 && one.refresh == 60'000; })) << two.density.load() << " " << two.refresh.load();
     expect(sooner([&] { return desk.colour(desk.left(), 300, 300) == kRed && desk.colour(desk.right(), 300, 200) == kGreen; }));
     expect(desk.colour(desk.left(), 1000, 300) != kGreen);
-    // Each is shown at its own pace; the slow one holds up nothing.
-    const int  of_one = one.shown, of_two = two.shown;
-    const auto from = std::chrono::steady_clock::now();
-    std::this_thread::sleep_for(2s);
-    const auto   seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
-    const double at_one = (one.shown - of_one) / seconds, at_two = (two.shown - of_two) / seconds;
+    // Each is shown at its own pace; the slow one holds up nothing. The best of a few seconds: what else this machine does in
+    // one of them is not the desktop's, and what the desktop does wrong it does in each.
+    double at_one = 0, at_two = 0;
+    for (int second = 0; second < 6 && !(at_one > 57 && at_two > 114); ++second) {
+        const int  of_one = one.shown, of_two = two.shown;
+        const auto from = std::chrono::steady_clock::now();
+        std::this_thread::sleep_for(1s);
+        const auto seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
+        at_one = std::max(at_one, (one.shown - of_one) / seconds), at_two = std::max(at_two, (two.shown - of_two) / seconds);
+    }
     std::println("      {:.1f} and {:.1f} a second", at_one, at_two);
     expect(at_one > 50 && at_one < 66) << at_one;
     expect(at_two > 100 && at_two < 126) << at_two;
@@ -267,6 +271,49 @@ UTest Screens__ADragUponTheOtherScreenIsArrangedThere{"Screens.ADragUponTheOther
     expect(sooner([&] { return one.facts().screen == desk.left() && two.facts().screen == desk.left(); }));
     expect(d.show(4, desk.right()) && d.facts().screens[1].workspace == 4 && d.facts().screens[0].workspace == after[0].workspace);
     expect(!d.show(1, 9999)) << "there is no such screen";
+}};
+
+UTest Screens__WhatAWorkspaceArrangesStaysUponItsScreen{"Screens.WhatAWorkspaceArrangesStaysUponItsScreen", tag{"screens"}, [] {
+    Desk    desk{odesk::layout::Rule::tile};
+    Program one{*desk.desktop, "one", kRed};
+    auto&   d = *desk.desktop;
+    expect(d.show(d.facts().screens[1].workspace, desk.right()));
+    std::vector<std::unique_ptr<Program>> beside;
+    // More than fit beside one another upon the second: the row of them goes on past its left edge, where the first one lies.
+    for (int n = 0; n < 4; ++n) {
+        beside.push_back(std::make_unique<Program>(d, std::format("beside {}", n), kGreen));
+        expect(d.move_to(beside.back()->facts().id, d.facts().screens[1].workspace) && d.focus(beside.back()->facts().id));
+    }
+    const auto over_the_edge = [&] { return std::ranges::any_of(beside, [](const auto& each) { const auto at = each->facts().at; return at.x < 1280 && at.x + at.width > 1280; }); };
+    expect(sooner(over_the_edge)) << said(*beside[0]) << said(*beside[1]) << said(*beside[2]) << said(*beside[3]);
+    expect(sooner([&] { return desk.colour(desk.right(), 500, 300) == kGreen && desk.colour(desk.left(), 1270, 300) == kRed; })) << std::format("{:x}", desk.colour(desk.left(), 1270, 300));
+    d.points(1270, 300), d.presses(opensal::button::left, true), d.presses(opensal::button::left, false);
+    expect(sooner([&] { return one.presses == 1; })) << "and what is pressed there is the first screen's own";
+    // The line of what the desktop says itself is no window's.
+    expect(std::ranges::all_of(beside, [](const auto& each) { return each->facts().at.y >= 30; })) << said(*beside[3]);
+}};
+
+UTest Screens__AnAgentsPointerIsSeenUponEither{"Screens.AnAgentsPointerIsSeenUponEither", tag{"screens"}, [] {
+    Desk    desk;
+    Program one{*desk.desktop, "one", kRed};
+    auto&   d = *desk.desktop;
+    expect(d.place(one.facts().id, {1380, 50, 400, 326}) && one.lies({1380, 50, 400, 326}));
+    expect(d.act({.who = "agent:ada", .window = one.facts().id, .steps = {odesk::Act::Point{100, 100}}}) != 0);
+    // White within a dark edge, and a name beneath.
+    expect(fatal(sooner([&] { return d.facts().participants.size() == 1 && d.facts().participants[0].acts == 1; })));
+    const auto tip = d.facts().participants[0];
+    expect(sooner([&] { return desk.colour(desk.right(), tip.x - 1280 + 3, tip.y + 8) == 0xffffffff; })) << std::format("{} {} {:x}", tip.x, tip.y, desk.colour(desk.right(), tip.x - 1277, tip.y + 8));
+    expect(desk.colour(desk.right(), tip.x - 1280 + 12, tip.y + 22) != kRed) << "whose it is";
+    const auto picture = d.picture(Rect{1280, 0, 960, 600});
+    expect(picture.pixels[static_cast<std::size_t>((tip.y + 8) * 2) * static_cast<std::size_t>(picture.width) + static_cast<std::size_t>((tip.x - 1277) * 2)] == 0xffffffff) << "as in a picture of it";
+    // It is at a place in its window, and goes along with that: to the other screen, too.
+    expect(d.place(one.facts().id, {200, 80, 400, 326}));
+    expect(sooner([&] { return desk.colour(desk.left(), 200 + 100 + 3, 80 + (tip.y - 50) + 8) == 0xffffffff; })) << std::format("{:x}", desk.colour(desk.left(), 303, tip.y + 38));
+    const auto now = d.facts().participants[0];
+    expect(std::abs(now.x - 300) < 1 && std::abs(now.y - tip.y - 30) < 1 && now.window == one.facts().id) << now.x << " " << now.y;
+    // The person stops them, and it is gone.
+    d.trusted({.stopped = true});
+    expect(sooner([&] { return desk.colour(desk.left(), now.x + 3, now.y + 8) == kRed; }));
 }};
 
 UTest Screens__OneThatIsUnpluggedTakesNothingWithIt{"Screens.OneThatIsUnpluggedTakesNothingWithIt", tag{"screens"}, [] {

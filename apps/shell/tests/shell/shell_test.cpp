@@ -263,8 +263,8 @@ UTest Shell__WhoWorksHereAndWhatTheyDid{"Shell.WhoWorksHereAndWhatTheyDid", tag{
 // The pointer an agent has of its own is seen where it is, goes along with its window, and is gone when it is let go.
 UTest Shell__AnAgentsPointerIsWhereItWorks{"Shell.AnAgentsPointerIsWhereItWorks", tag{"shell"}, [] {
     Table      table;
-    const auto points = [&](std::uint64_t version, std::string_view at, std::string_view participants) {
-        auto now = facts(version, window(1, "A letter", at, true));
+    const auto points = [&](std::uint64_t version, std::string_view at, std::string_view participants, std::uint64_t log = 0) {
+        auto now = facts(version, window(1, "A letter", at, true), log);
         now.all.set("participants", omui::parse_json(participants).value_or(Value{}));
         table.interface.told(std::move(now));
         table.over.settle(omui::seconds(0.3));
@@ -281,6 +281,11 @@ UTest Shell__AnAgentsPointerIsWhereItWorks{"Shell.AnAgentsPointerIsWhereItWorks"
     expect(drawn(200, 236) == 0);
     points(3, "[0,36,400,500]", R"([{"who":"agent:ada","at":[200,236],"window":1,"does":"drag","steps":2}])");
     expect(drawn(200, 236) > 20) << drawn(200, 236);
+    // Its act goes on record, which is of the window: the pointer stays at the place in it.
+    table.desk.answers["desktop.log"] = R"({"last":9,"log":[{"number":9,"actor":"agent:ada","name":"ada","operation":"desktop.input","words":"work in “A letter”","outcome":"done","done":true,"text":"","window":1,"at":36001}]})";
+    points(3, "[0,36,400,500]", R"([{"who":"agent:ada","at":[200,236],"window":1,"does":null,"steps":3}])", 9);
+    table.over.settle(omui::seconds(1));
+    expect(drawn(200, 236) > 4 && drawn(200, 286) == 0) << drawn(200, 236) << " " << drawn(200, 286);
     points(4, "[100,36,400,500]", R"([{"who":"agent:ada","at":[300,236],"window":1,"does":null,"steps":3}])");
     table.over.settle(omui::seconds(1));
     expect(drawn(300, 236) > 4 && drawn(200, 236) == 0) << drawn(300, 236) << " " << drawn(200, 236);
