@@ -44,6 +44,7 @@ Each who works here has a pointer, a keyboard and a clipboard of their own: the 
 - **The person never waits.** A program they pressed in is theirs for two seconds, one they wrote in for ten; an agent is told in how long to ask again. Where they come to a window an agent is at work in, it lets go and is told so.
 - **Nothing is written by guess.** Text goes where the agent pressed; where another used the program since, it says where first. It waits a second at the most for a program that is about to want text.
 - **An agent's pointer is seen**, with its name and its colour; the core has where it is among the facts (`participants`), the interface draws it.
+- **The person's pointer is moved by the displays' provider**, so that moving it needs no picture; the desktop says which it is: the one of the surface beneath it, by its name, as its program drew it, or none; what a hand does to a window at an edge or a title; an arrow. For a provider that has none by name, the desktop gives one that is drawn, at the screen's density. The screen it leaves shows none.
 
 ## Several screens
 

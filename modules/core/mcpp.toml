@@ -24,6 +24,7 @@ xdesk.xdesk-layout = { path = "../layout" }
 openwx.openwx    = { path = "../openwx" }
 osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "e4b10aaee173f34094cdded5b02b879be756f9f6" }
 osal.letters     = { git = "https://github.com/luban-os/osal.git", rev = "e4b10aaee173f34094cdded5b02b879be756f9f6" }
+osal.screen      = { git = "https://github.com/luban-os/osal.git", rev = "e4b10aaee173f34094cdded5b02b879be756f9f6" }  # the pointers it draws where a system has none
 openlifa.opensal = "0.8.1"
 openlifa.openhal = "0.7.0"
 mcpplibs.openkal = ">=0.27.1, <0.28.0"
