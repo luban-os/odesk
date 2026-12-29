@@ -15,7 +15,7 @@ sources = ["src/*.cppm", "src/*.cpp"]
 
 [dependencies]
 odesk.agent  = { path = "../agent" }  # `Programs`, which this is one of
-omui.app     = { git = "https://github.com/meng-engine/omui", rev = "ded63ba874446567d6e637703b065f4349499eef" }
+omui.app     = { git = "https://github.com/meng-engine/omui", rev = "4b935c19211f9347a245ebd20bea624a0b555739" }
 mcpplibs.os  = "0.4.27"
 
 [test]
