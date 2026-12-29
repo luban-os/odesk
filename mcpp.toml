@@ -1,4 +1,4 @@
-# xdesk: Luban OS's desktop (design 2026-12-12 supplement one): openwx (the window model it implements),
+# odesk: Luban OS's desktop (design 2026-12-12 supplement one): openwx (the window model it implements),
 # its base and layout, the compositor and the program; the parts that show a desktop or serve one -- the
 # window, opensal-wlr, cursorkit and tray. A system's session runs the program as the index's
 # luban:xdesk. This root is the tests of the packages (tests/unit) and builds nothing itself.
@@ -22,7 +22,7 @@ name        = "xdesk"
 version     = "0.1.0"
 description = "Luban OS's desktop: a platform-independent desktop over openhal and opensal"
 license     = "Apache-2.0"
-repo        = "https://github.com/luban-os/xdesk"
+repo        = "https://github.com/luban-os/odesk"
 
 [test]
 programs = "directory"

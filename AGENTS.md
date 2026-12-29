@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`luban-os/xdesk` is Luban OS's desktop (README.md). Design: xlings'
+`luban-os/odesk` is Luban OS's desktop (README.md); its compositor upon wlroots, `apps/xdesk`, keeps its name until it goes. Design: xlings'
 `.agents/docs/2026-12-12-luban-repos-and-desktop-design.md` and
 `2026-12-11-ecosystem-unified-design.md` (supplement three).
 

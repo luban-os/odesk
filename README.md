@@ -1,10 +1,10 @@
-# xdesk
+# odesk
 
 A desktop for people and agents. Several programs share one plane, and everything on it can be found, operated and explained
 without a picture. It knows its displays through openhal and its programs' windows through opensal, so it runs in a window of
 Linux, macOS or Windows and upon a machine's own screen. C++23 modules. [How it is made](docs/design.md) · [中文](docs/design.zh.md)
 
-**odesk**, the desktop (experimental):
+The desktop (experimental):
 
 | Package | What |
 |---|---|
@@ -16,7 +16,7 @@ Linux, macOS or Windows and upon a machine's own screen. C++23 modules. [How it 
 | [`modules/client`](modules/client), [`modules/letters`](modules/letters) | The catalogs whoever asks goes by; the desktop's own writing |
 | [`modules/layout`](modules/layout), [`modules/openwx`](modules/openwx) | Tiling and its columns; the window model |
 
-**The compositor upon wlroots** (Linux), until bridges for X11 and Wayland take its place: `apps/xdesk`, `modules/base`,
+**The compositor upon wlroots** (Linux), until bridges for X11 and Wayland take its place, is still called xdesk: `apps/xdesk`, `modules/base`,
 `modules/compositor`, `modules/window`, `modules/opensal-wlr`; and `modules/cursor` (pointers from vector shapes),
 `modules/tray` (a status-area icon on Linux, Windows and macOS).
 

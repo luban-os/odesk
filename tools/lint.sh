@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# xdesk's rules (AGENTS.md), checked on every push before the builds:
+# odesk's rules (AGENTS.md), checked on every push before the builds:
 #   layers   a module imports the standard library, mcpp-index's libraries (wlroots, wayland), base's
 #            modules, the standards of a desktop (openkal, openhal, opensal, opendesk, openas), osal and
 #            magent, mrender for the desktop's own letters, and its own: never xlings.* or Luban's; the
@@ -24,7 +24,7 @@ while IFS=: read -r file line rest; do
   [[ $file == ./apps/shell/* ]] && case "$module" in omui|omui.*|workbench|workbench.*|hanim|hanim.*) continue ;; esac
   [[ $file == ./modules/programs/* && $module == omui.app ]] && continue
   grep -qxF "$module" <<<"$own" && continue
-  echo "layers: $file:$line imports $module, which is not xdesk's, base's or mcpp-index's"; fail=1
+  echo "layers: $file:$line imports $module, which is not odesk's, base's or mcpp-index's"; fail=1
 done < <(grep -rnE --include='*.cpp' --include='*.cppm' '^[[:space:]]*(export[[:space:]]+)?import[[:space:]]+[A-Za-z0-9_.:]+;' . | grep -v '^\./target/')
 
 bind='^\./((modules|apps)/[^/]+/src/native/|modules/window/src/)'
