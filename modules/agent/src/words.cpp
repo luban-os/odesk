@@ -19,6 +19,7 @@ struct Tongue {
     Phrases               phrases;
     std::string_view      quote, says, irreversible, external, reversible, saw, ends, allowed, refused, installs, signed_by, no_application;
     std::string_view      within;                     // a request of a program's own: which program, what it says of it
+    std::string_view      gives, takes, goes, ends_so, days, hours, no, yes, leaves, keeps, takes_it;    // a grant asked about
     Hand                  hand;
     std::vector<Asks>     asks;                       // the desktop's operations, and those of its interface
 };
@@ -26,6 +27,7 @@ const std::array<Tongue, 2>& tongues() {
     static const std::array<Tongue, 2> all{{
         {"zh", {.stops = "停止 Agent", .goes_on = "让 Agent 继续", .asks = "{} 请求", .yes = "允许这一次", .no = "不允许"}, "「{}」", "{0} 的理由：{1}", "做了之后不能撤回。", "它做了什么，桌面不知道，也不能撤回。", "做了之后可以撤回。", "{0} 看了你指着的东西：{1}", "「{0}」意外退出了", "允许了 {0}：{1}", "没有允许 {0}：{1}", "安装应用 {0} {1}", "签名者 {0}", "它不是可以安装的应用：{0}",
          "在{0}里：{1}",
+         "允许 {0} 以后不问就做：{1}", "收回 {0} 的允许：{1}", "让 {0} 不问就能做到 {1}", "{0}不用就结束，最长 {1}。", "{0} 天", "{0} 小时", "不允许", "允许", "允许，以后这类由 {0} 决定", "留着", "收回",
          {.points = "指到 ({0}, {1})", .drags = "拖到 ({0}, {1})", .scrolls = "滚动 ({0}, {1})", .presses = "按{0}", .more = "按{0} {1} 次", .keys = "按 {0}", .writes = "写入{0}", .left = "左键", .right = "右键", .middle = "中键", .between = "，"},
          {
              {"desktop.close", "关闭窗口{window}"},
@@ -60,6 +62,7 @@ const std::array<Tongue, 2>& tongues() {
          }},
         {"", {}, "“{}”", "{0} says why: {1}", "Once done it cannot be taken back.", "What it does is not known to the desktop, and cannot be taken back.", "It can be taken back.", "{0} looked at what you point at: {1}", "“{0}” ended unexpectedly", "Allowed {0}: {1}", "Did not allow {0}: {1}", "Install the application {0} {1}", "Signed by {0}", "It is no application that can be installed: {0}",
          "In {0}: {1}",
+         "Let {0} do unasked from now on: {1}", "Take back what {0} may: {1}", "Let {0} do unasked: {1}", "It ends when it is not used for {0}, and after {1} at the longest.", "{0} days", "{0} hours", "Refuse", "Allow", "Allow, and {0} decides about this kind", "Keep it", "Take it back",
          {.points = "point at ({0}, {1})", .drags = "drag to ({0}, {1})", .scrolls = "scroll by ({0}, {1})", .presses = "press the {0} button", .more = "press the {0} button {1} times", .keys = "press {0}", .writes = "write {0}", .left = "left", .right = "right", .middle = "middle", .between = ", "},
          {
              {"desktop.close", "Close the window {window}"},
@@ -223,6 +226,34 @@ Question question_of(const meng::agent::Approval& asked, const Facts& facts, std
     const auto request = mlibs::json::Document::parse(asked.request, "request");
     if (const auto intent = !request ? std::string{} : std::string(request->root()["intent"].text().value_or(std::string(request->root()["says"]["why"].text().value_or("")))); !intent.empty()) out.why += "\n" + said(tongue.says, asked.actor.name, shortened(intent));
     return out;
+}
+
+GrantQuestion question_of(const openas::Grant& grant, std::string_view by, std::string_view why, const Oversight::Terms& terms, bool takes_back, bool leaves, std::string_view locale) {
+    const auto& tongue = tongue_of(locale);
+    std::string what;
+    for (const auto& verb : grant.scope) what += (what.empty() ? "" : ", ") + (verb == "*" ? std::string(openas::name(grant.effect)) : verb);
+    for (const auto& place : grant.places) what += " " + place;
+    const auto lasts = [&](std::chrono::seconds time) {
+        const auto hours = std::chrono::duration_cast<std::chrono::hours>(time).count();
+        return hours % 24 == 0 ? said(tongue.days, hours / 24) : said(tongue.hours, std::max<std::int64_t>(1, hours));
+    };
+    GrantQuestion out{.text = said(takes_back ? tongue.takes : tongue.gives, plain(grant.actor.name), plain(what)), .why = {}, .choices = {}};
+    out.why = std::string(grant.effect == openas::Effect::external ? tongue.external : grant.effect == openas::Effect::irreversible ? tongue.irreversible : tongue.reversible);
+    if (!takes_back) {
+        auto most = terms.most;
+        if (grant.until) most = std::min(most, std::chrono::duration_cast<std::chrono::seconds>(*grant.until - std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now())));
+        out.why += "\n" + said(tongue.ends_so, lasts(std::min(terms.unused, most)), lasts(most));
+    }
+    if (!why.empty()) out.why += "\n" + said(tongue.says, by, shortened(why));
+    out.choices.emplace_back(takes_back ? tongue.keeps : tongue.no);
+    if (leaves) out.choices.push_back(said(tongue.leaves, by));
+    out.choices.emplace_back(takes_back ? tongue.takes_it : tongue.yes);
+    return out;
+}
+GrantQuestion question_of_level(std::string_view agent, std::string_view level, std::string_view by, std::string_view locale) {
+    (void)by;
+    const auto& tongue = tongue_of(locale);
+    return {.text = said(tongue.goes, plain(agent), level), .why = std::string(level == "open" ? tongue.external : tongue.reversible), .choices = {std::string(tongue.no), std::string(tongue.yes)}};
 }
 
 bool read_whole(const Question& question) { return question.what.size() <= kReadWhole; }

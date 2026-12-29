@@ -305,7 +305,7 @@ export default defineOps({
     {
       name: "desktop.level",
       effect: "reversible",
-      summary: "How far an agent goes unasked here: `observe` reads; `propose` and `edit` do what can be taken back; `open` does everything. The owner's and the admin's to say, never of oneself",
+      summary: "How far an agent goes unasked here: `observe` reads; `propose` and `edit` do what can be taken back; `open` does everything. The owner's and the admin's to say, never of oneself; to let one go further than the others is put to the owner",
       params: [
         { name: "agent", type: "string", doc: "its name" },
         { name: "level", type: "string", doc: "none: the level every agent of this desktop has", values: ["observe", "propose", "edit", "open"], optional: true },
@@ -318,7 +318,7 @@ export default defineOps({
     {
       name: "desktop.grants",
       effect: "read",
-      summary: "What agents may here beyond what each may unasked, who gave it and until when, and your own `position`: `owner`, `admin`, or none",
+      summary: "What agents may here beyond what each may unasked, who gave it, until when, and when it was `used` last; the kinds that are `left_to_admin`; and your own `position`: `owner`, `admin`, or none",
       params: [],
       result: "json",
       cost: "instant",
@@ -327,10 +327,10 @@ export default defineOps({
     {
       name: "desktop.grant",
       effect: "reversible",
-      summary: "Lets an agent do something unasked, from now on or for a time. The owner's and the admin's to say, never for oneself",
+      summary: "Lets an agent do something unasked, for a time or until it was not used for a week. It is the owner's to give, never for oneself. The admin gives what is of a kind the owner left to it (`left_to_admin` of desktop.grants); anything else it asks for is put to the owner, and the answer waits for theirs",
       params: [
         { name: "grant", type: "string", doc: "as openas writes one, `<agent>=<effect>@<operations>#<places>`: `agent:dev=external@desktop.close#desktop/window/3`" },
-        { name: "for", type: "number", doc: "how long, in seconds (none: until it is taken back)", optional: true },
+        { name: "for", type: "number", doc: "how long, in seconds (none: ninety days at the longest)", optional: true },
       ],
       result: "json",
       cost: "instant",
@@ -340,7 +340,7 @@ export default defineOps({
     {
       name: "desktop.take_back",
       effect: "reversible",
-      summary: "Takes a grant back; whoever had it is asked about again at once",
+      summary: "Takes a grant back; whoever had it is asked about again at once. One that the owner gave, the admin can only say is not wanted: the owner is asked",
       params: [{ name: "number", type: "integer", doc: "the grant's, as desktop.grants lists it" }],
       result: "json",
       cost: "instant",

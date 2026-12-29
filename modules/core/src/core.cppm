@@ -273,10 +273,9 @@ public:
     Pointed           pointed() const;
 
     // Carried out as `turn` is called; its number. What came of one, said once, when it is over: `turn` ends when one is.
-    // Whoever is gone is let go: their pointer leaves; so all do while the person has them stopped.
+    // Who did nothing for five minutes has no pointer here any more, and nobody but the person while they have them stopped.
     std::uint64_t        act(Act does);
     std::optional<Acted> acted(std::uint64_t number);
-    void                 leaves(std::string_view who);
     // The window that is seen there, by the screen's logical pixels; 0: none is.
     WindowId             window_at(double x, double y) const;
 

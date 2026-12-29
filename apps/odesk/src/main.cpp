@@ -80,6 +80,7 @@ mcpplibs::cmdline::App desktop_words() {
         .option(Option("monitors").help("a screen of the machine's own, where no other system shows windows"))
         .option(Option("agent").takes_value().multiple().value_name("NAME[=LEVEL]").help("an agent that works at this desktop: it asks and its programs come in by this name; how far it goes unasked, where that is not `--level`"))
         .option(Option("admin").takes_value().value_name("NAME").help("the agent that looks after this desktop: all but what is its owner's, and what the others may is its to say"))
+        .option(Option("admin-gives").takes_value().multiple().value_name("EFFECT@OPERATION").help("what the admin may let the others without asking its owner, `reversible@desktop.*`; what is not taken back or reaches outside, operation by operation (none: the owner says so as it is asked)"))
         .option(Option("owner").takes_value().value_name("NAME").help("the agent this desktop is of (the person, when none is said)"))
         .option(Option("level").takes_value().value_name("LEVEL").help("what an ordinary agent may do unasked: `observe`, `propose`, `edit` (the default) or `open`"))
         .option(Option("interface").takes_value().value_name("PROGRAM").help("the program that draws the desktop's interface: `odesk-shell` beside this one where it is there"))
@@ -162,6 +163,13 @@ int desktop(int count, char** given) {
 
     // The person, and each agent: a place its programs come in at, and one it asks at.
     odesk::agent::Oversight oversight{desktop, *level, locale};
+    odesk::agent::Oversight::Terms terms;
+    for (const auto& given : said.option_or_empty("admin-gives").values) {
+        const auto kind = odesk::agent::Oversight::kind_of(given);
+        if (!kind) return refuses(std::format("`{}`: a kind of grants is an effect and operations: `reversible@desktop.*`", given), 2);
+        terms.gives.push_back(*kind);
+    }
+    oversight.terms(std::move(terms));
     std::vector<std::unique_ptr<odesk::agent::Served>> served;
     using odesk::agent::Position;
     struct Comes {

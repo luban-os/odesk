@@ -144,6 +144,14 @@ std::optional<std::array<double, 4>> area_of(std::span<const Act::Step> steps) {
     return area;
 }
 
+// Done, and of no window: what it left, and the way back.
+void settles(Answer& answer, const Desktop& desktop, std::string_view address, std::string_view property, std::string_view value, const std::string& undo) {
+    answer.changed(address, property, "set", value);
+    if (!undo.empty()) answer.undo(undo);
+    answer.data(std::format(R"({{"version":{},"undo":{}}})", desktop.version(), undo.empty() ? "null" : undo));
+    answer.result();
+}
+
 // How the plane was looked at, as the request that looks at it so again.
 std::string looks_again(const Facts& facts) {
     if (facts.view == openwx::name(layout::View::wuxian))
@@ -534,8 +542,12 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
         if (std::ranges::any_of(choices, [](const std::string& each) { return each.size() > 100 || each.contains('\n'); })) return wrong("an answer is one line of at most 100 bytes");
         if (!oversight_) return answer.fail(openas::error_code::not_found, "nobody is there to be asked");
         const auto most = std::clamp(request["most"].number().value_or(600), 1.0, 3600.0);
-        return oversight_->ask({.actor = request.actor, .text = text, .why = why, .choices = std::move(choices),
-                                .until = std::chrono::steady_clock::now() + std::chrono::milliseconds{std::llround(most * 1e3)}, .answer = answer.later()});
+        return oversight_->ask({.actor = request.actor, .text = std::string(text), .why = why, .choices = choices, .until = std::chrono::steady_clock::now() + std::chrono::milliseconds{std::llround(most * 1e3)},
+                                .then = [choices, one = std::make_shared<Answer>(answer.later())](Oversight::Chosen chosen) {
+                                    if (!chosen && chosen.error() == Oversight::None::stopped) return one->fail(openas::error_code::refused, "the person stopped the agents");
+                                    one->data(chosen ? std::format(R"({{"choice":{},"text":{}}})", *chosen, json_text(choices[*chosen])) : std::string(R"({"unanswered":true})"));
+                                    one->result();
+                                }});
     }
     if (operation == "desktop.level") {
         if (!oversight_) return answer.fail(openas::error_code::not_found, "no agent works here");
@@ -543,17 +555,23 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
         const auto given = request["level"].text();
         const auto level = given ? control::parse_level(*given) : std::nullopt;
         if (given && !level) return wrong("a level is `observe`, `propose`, `edit` or `open`");
-        const auto was = oversight_->level(request.actor, name, level);
-        if (!was) return answer.fail(openas::error_code::refused, was.error());
-        const auto says = [&](std::optional<control::Level> one) { return std::format(R"({{"op":"desktop.level","agent":{}{}}})", json_text(name), one ? std::format(R"(,"level":"{}")", control::level_name(*one)) : std::string{}); };
-        return done(std::format("agent/{}", name), "level", level ? json_text(control::level_name(*level)) : std::string("null"), says(*was));
+        const auto says = [name = std::string(name)](std::optional<control::Level> one) { return std::format(R"({{"op":"desktop.level","agent":{}{}}})", json_text(name), one ? std::format(R"(,"level":"{}")", control::level_name(*one)) : std::string{}); };
+        return oversight_->level(request.actor, name, level, [this, level, says, address = std::format("agent/{}", name), one = std::make_shared<Answer>(answer.later())](const std::expected<std::optional<control::Level>, std::string>& was) {
+            if (!was) return one->fail(openas::error_code::refused, was.error());
+            settles(*one, desktop_, address, "level", level ? json_text(control::level_name(*level)) : std::string("null"), says(*was));
+        });
     }
     if (operation == "desktop.grants" || operation == "desktop.grant" || operation == "desktop.take_back") {
         if (!oversight_) return answer.fail(openas::error_code::not_found, "no agent works here");
-        const auto written = [](const Oversight::Given& each) { return std::format(R"({{"number":{},"grant":{},"by":{}}})", each.number, json_text(openas::format(each.grant)), json_text(each.by)); };
-        const auto refused = [&](std::string_view why) { answer.fail(openas::error_code::refused, why, openas::exit_code::failed, R"([{"why":"who may what here","request":{"op":"desktop.grants"}}])"); };
+        const auto written = [](const Oversight::Given& each) {
+            return std::format(R"({{"number":{},"grant":{},"by":{},"used":{}}})", each.number, json_text(openas::format(each.grant)), json_text(each.by), std::chrono::duration_cast<std::chrono::seconds>(each.used.time_since_epoch()).count());
+        };
+        const auto later = [&] { return std::make_shared<Answer>(answer.later()); };
+        const auto refused = [](Answer& one, std::string_view why) { one.fail(openas::error_code::refused, why, openas::exit_code::failed, R"([{"why":"who may what here","request":{"op":"desktop.grants"}}])"); };
         if (operation == "desktop.grants") {
-            answer.data(std::format(R"({{"you":{},"position":{},"grants":{}}})", json_text(openas::short_form(request.actor)), json_text(name_of(oversight_->position_of(request.actor))), listed(oversight_->granted(), written)));
+            answer.data(std::format(R"({{"you":{},"position":{},"grants":{},"left_to_admin":{},"ends_unused":{}}})", json_text(openas::short_form(request.actor)), json_text(name_of(oversight_->position_of(request.actor))), listed(oversight_->granted(), written),
+                                    listed(oversight_->terms().gives, [](const Oversight::Kind& each) { return json_text(openas::format({.actor = {openas::Kind::agent, "any", {}}, .effect = each.effect, .scope = each.scope, .places = {}, .until = {}, .runs = {}, .answers = {}}).substr(10)); }),
+                                    oversight_->terms().unused.count()));
             return answer.result();
         }
         if (operation == "desktop.grant") {
@@ -563,13 +581,16 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
                 if (*seconds < 1 || *seconds > 86400.0 * 365) return wrong("`for` is in seconds, at most a year");
                 what->until = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()) + std::chrono::seconds{std::llround(*seconds)};
             }
-            const auto number = oversight_->grant(request.actor, *std::move(what));
-            if (!number) return refused(number.error());
-            return done(std::format("grant/{}", *number), "grant", json_text(openas::format(oversight_->granted().back().grant)), std::format(R"({{"op":"desktop.take_back","number":{}}})", *number));
+            const auto why = std::string(request["intent"].text().value_or(request["why"].text().value_or("")));
+            return oversight_->grant(request.actor, *std::move(what), why, [this, refused, one = later()](const std::expected<Oversight::Given, std::string>& given) {
+                if (!given) return refused(*one, given.error());
+                settles(*one, desktop_, std::format("grant/{}", given->number), "grant", json_text(openas::format(given->grant)), std::format(R"({{"op":"desktop.take_back","number":{}}})", given->number));
+            });
         }
-        const auto was = oversight_->take_back(request.actor, static_cast<std::uint64_t>(std::max<std::int64_t>(0, request["number"].integer().value_or(0))));
-        if (!was) return refused(was.error());
-        return done(std::format("grant/{}", was->number), "grant", "null", std::format(R"({{"op":"desktop.grant","grant":{}}})", json_text(openas::format(was->grant))));
+        return oversight_->take_back(request.actor, static_cast<std::uint64_t>(std::max<std::int64_t>(0, request["number"].integer().value_or(0))), [this, refused, one = later()](const std::expected<Oversight::Given, std::string>& was) {
+            if (!was) return refused(*one, was.error());
+            settles(*one, desktop_, std::format("grant/{}", was->number), "grant", "null", std::format(R"({{"op":"desktop.grant","grant":{}}})", json_text(openas::format(was->grant))));
+        });
     }
     if (operation == "desktop.stop" || operation == "desktop.go_on") {
         if (!oversight_) return answer.fail(openas::error_code::not_found, "no agent works here");

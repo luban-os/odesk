@@ -38,6 +38,7 @@ constexpr double kReach = 6, kLeast = 96;                                  // of
 constexpr std::uint64_t kRests = 400'000'000;                              // a finger that stays so long upon a title picks its window up (ns)
 constexpr double kGlides = 0.4;                                            // a strip let go of lands where it would be after so long (seconds)
 constexpr std::uint64_t kPresses = 2'000'000'000, kWrites = 10'000'000'000;    // a program is the person's for so long after they pressed, or wrote, there (ns)
+constexpr std::uint64_t kStays = 300'000'000'000;                          // an agent's pointer is there so long after its last act
 constexpr std::uint64_t kWants = 1'000'000'000;                            // so long an agent's hand waits for a program to want text
 constexpr std::uint32_t kNothing = 0xff000000, kDrop = 0x60305080;
 
@@ -137,7 +138,7 @@ struct Participant {
     keys::Keyboard          keyboard;
     std::optional<Copied>   clipboard;
     std::string_view        does;                                          // the step of an act that goes on
-    std::uint64_t           acts { 0 };                                    // steps that are done
+    std::uint64_t           acts { 0 }, since { 0 };                       // steps that are done; when the last act was over
 };
 
 // Of a place upon an axis, the nearest pixel of so many; and the other way.
@@ -1291,7 +1292,7 @@ struct Desktop::State {
             if (person.typed_to.program == p->number) p->typist = &person, tells_typed(*p);
         }
         for (const auto code : by.held) by.keyboard.strikes(code, 0);
-        by.buttons.clear(), by.held.clear(), by.pressed_on = {}, by.does = {};
+        by.buttons.clear(), by.held.clear(), by.pressed_on = {}, by.does = {}, by.since = now();
         if (acted.size() > 4096) acted.pop_front();
         acted.push_back({.number = one.number, .steps = one.step, .why = how.why, .person = how.person, .again = std::chrono::nanoseconds{how.again}, .window = one.act.window});
         looks_beneath(person);                                             // it may be theirs again
@@ -1321,6 +1322,8 @@ struct Desktop::State {
     }
     // Each goes on whose time has come: of one participant one after another, and in one program.
     void go_on() {
+        for (auto& [who, one] : others)
+            if (one->pointing && one->does.empty() && now() - one->since > kStays && std::ranges::none_of(doing, [&](const Doing& each) { return each.by == one.get(); })) lets_go_of(*one, {});
         for (std::size_t i = 0; i < doing.size();) {
             auto& one = doing[i];
             one.first = std::ranges::none_of(doing | std::views::take(i), [&](const Doing& before) { return before.by == one.by || before.window.program == one.window.program; });
@@ -2113,11 +2116,6 @@ WindowId Desktop::window_at(double x, double y) const {
     const auto [p, s] = state.beneath(state.pixels(x), state.pixels(y));
     const auto* const window = s ? State::root(*p, s->display) : nullptr;
     return window ? window->window : 0;
-}
-void Desktop::leaves(std::string_view who) {
-    const State::Holding held{*state_};
-    if (const auto it = state_->others.find(who); it != state_->others.end()) state_->lets_go_of(*it->second, "you left");
-    state_->ring();
 }
 
 Desktop::Picture Desktop::picture(std::optional<layout::Rect> of, WindowId window) {
