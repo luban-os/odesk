@@ -82,16 +82,18 @@ UTest Cost__AFrameOfAWindowThatCoversTheScreen{"Cost.AFrameOfAWindowThatCoversTh
         auto seen = over;
         seen.blocks = blocks.data();
         const picture::Piece              window{.at = whole, .rows = &rows}, bar{.at = whole, .pixels = seen, .opaque = false};
-        const std::vector<picture::Piece> alone{window}, all{{.at = whole, .colour = 0xff202020}, {.at = whole, .colour = 0xff303030}, window}, with_bar{window, bar};
+        std::atomic<int>                  hidden = 0;
+        const picture::Rows               beneath = [&](std::int32_t, std::int32_t, std::span<std::uint32_t>) { ++hidden; };
+        const std::vector<picture::Piece> alone{window}, all{{.at = whole, .rows = &beneath}, {.at = whole, .rows = &beneath}, window}, with_bar{window, bar};
         picture::Together                 together;
         const double single = median_ms([&] { picture::draw(alone, into.data(), width, whole); });
         const double one = median_ms([&] { picture::draw(alone, into.data(), width, whole, &together); });
         const double three = median_ms([&] { picture::draw(all, into.data(), width, whole, &together); });
         const double barred = median_ms([&] { picture::draw(with_bar, into.data(), width, whole, &together); });
-        std::println("{}x{}: a window {:.2f} ms on one thread, {:.2f} ms on {}; with two grounds beneath {:.2f} ms; with a bar above {:.2f} ms", width, height, single, one, together.threads(), three, barred);
+        std::println("{}x{}: a window {:.2f} ms on one thread, {:.2f} ms on {}; with two windows beneath {:.2f} ms; with a bar above {:.2f} ms", width, height, single, one, together.threads(), three, barred);
         picture::draw(alone, into.data(), width, whole, &together);
         expect(into.front() == 0xff404040u && into.back() == 0xff404040u);
-        expect(three < one * 1.6 + 1) << "what nobody sees is not drawn";
+        expect(hidden == 0) << "what nobody sees is not drawn";
     }
 }};
 
