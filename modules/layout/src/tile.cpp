@@ -113,7 +113,8 @@ std::vector<double> Layout::tile_widths_(const Space& s, double length) const {
     const double room = std::max(1.0, length - 2 * go - gi * static_cast<double>(n - 1));
     if (n == 1) return out[0] = room, out;   // one column fills the output
     const double unit = std::max(1.0, length - 2 * go + gi);
-    const double narrowest = std::min(o_.min_column_width, room);
+    // On an output narrower than a column may be, one column is all of it: a window at a time, the others past its edges.
+    const double narrowest = std::min(o_.min_column_width, std::max(1.0, length - 2 * go));
     double set = 0;
     std::size_t open = 0;
     for (std::size_t i = 0; i < n; ++i) {

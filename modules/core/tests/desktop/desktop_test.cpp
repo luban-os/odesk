@@ -383,6 +383,65 @@ UTest Desktop__AHandMovesAWindowByItsTitleAndResizesItByItsEdge{"Desktop.AHandMo
     expect(until<surface::Asked>(desk, [](const surface::Asked&) { return true; }).has_value());
 }};
 
+// A finger comes down, goes along so many steps of so long, and is lifted.
+void strokes(Room& one, std::vector<std::pair<double, double>> through, std::chrono::milliseconds each = 8ms, std::chrono::milliseconds rests = 0ms) {
+    auto&      person = one.person.displays();
+    const auto display = osal::display_of(one.own());
+    const auto at = [&](std::pair<double, double> to) {
+        return std::array{input::Event{ev::abs, ev::abs_touch_x, static_cast<std::int32_t>(to.first / 1280 * input::kAxisMost)}, input::Event{ev::abs, ev::abs_touch_y, static_cast<std::int32_t>(to.second / 800 * input::kAxisMost)}};
+    };
+    auto to = at(through.front());
+    person.touches(display, {{ev::abs, ev::abs_slot, 0}, {ev::abs, ev::abs_tracking, 7}, to[0], to[1]});
+    std::this_thread::sleep_for(rests);
+    for (const auto& next : through | std::views::drop(1)) {
+        std::this_thread::sleep_for(each);
+        to = at(next);
+        person.touches(display, {{ev::abs, ev::abs_slot, 0}, to[0], to[1]});
+    }
+    person.touches(display, {{ev::abs, ev::abs_slot, 0}, {ev::abs, ev::abs_tracking, -1}});
+}
+
+UTest Desktop__AFingerUponATitleIsAHandAndUponAProgramTheProgramsOwn{"Desktop.AFingerUponATitleIsAHandAndUponAProgramTheProgramsOwn", tag{"desktop"}, [] {
+    const auto one = room();
+    Desk       desk{one};
+    window(desk, {.surface = 1, .title = "held", .width = 400, .height = 300});
+    const auto id = desk.window(1)->id;
+    expect(one->desktop->place(id, {100, 100, 400, 326}));
+    strokes(*one, {{200, 112}, {230, 140}, {260, 162}});
+    expect(sooner([&] { const auto now = desk.window(1)->at; return std::abs(now.x - 160) < 1.5 && std::abs(now.y - 150) < 1.5 && !desk.window(1)->held; })) << std::format("{} {}", desk.window(1)->at.x, desk.window(1)->at.y);
+    const auto at = desk.window(1)->at;
+    strokes(*one, {{at.x + 50, at.y + 126}, {at.x + 60, at.y + 126}});
+    const auto finger = until<surface::Touch>(desk, [](const surface::Touch&) { return true; });
+    expect(finger && std::abs(opensal::logical(finger->x) - 50) < 1 && std::abs(opensal::logical(finger->y) - 100) < 1) << "a program is told where upon itself";
+    expect(desk.window(1)->at == at) << "and its window stays";
+    strokes(*one, {{at.x + at.width - 14, at.y + 13}});
+    expect(until<surface::Asked>(desk, [](const surface::Asked&) { return true; }).has_value()) << "the last button of a title closes, by a finger too";
+}};
+
+UTest Desktop__AFingerAlongATitleGoesFromAWindowToTheNext{"Desktop.AFingerAlongATitleGoesFromAWindowToTheNext", tag{"desktop"}, [] {
+    // Three that are each all of the screen: a window at a time, as upon a telephone.
+    const auto one = std::make_shared<Room>(120, odesk::layout::Rule::tile);
+    Desk       desk{one};
+    for (const std::uint32_t n : {1u, 2u, 3u}) {
+        window(desk, {.surface = n, .title = std::format("window {}", n), .width = 400, .height = 300});
+        one->desktop->maximize(desk.window(n)->id, true);
+    }
+    const auto there = [&](std::uint32_t n) { return sooner([&] { const auto w = desk.window(n); return w->focused && w->at.x > -1 && w->at.x + w->at.width < 1281; }); };
+    expect(fatal(there(3)));
+    const auto y = desk.window(3)->at.y + 13;
+    strokes(*one, {{200, y}, {400, y}, {600, y}, {800, y}, {1000, y}}, 30ms);
+    expect(there(2)) << "more than half of the way: the one before";
+    strokes(*one, {{300, y}, {380, y}, {460, y}, {540, y}, {620, y}, {700, y}}, 8ms);
+    expect(there(1)) << "less than half of it, and fast";
+    strokes(*one, {{900, y}, {860, y}, {820, y}, {780, y}, {780, y}, {780, y}}, 60ms);
+    expect(there(1)) << "a little way, and not fast: it goes back";
+    strokes(*one, {{300, y}, {600, y}, {900, y}}, 30ms);
+    expect(there(1)) << "before the first there is none";
+    // One that stays upon the title first picks the window up, as the pointer does.
+    strokes(*one, {{300, y}, {320, y}}, 8ms, 450ms);
+    expect(there(1));
+}};
+
 UTest Desktop__WorkspacesAndThePlane{"Desktop.WorkspacesAndThePlane", tag{"desktop"}, [] {
     const auto one = std::make_shared<Room>(120, odesk::layout::Rule::tile);
     Desk       desk{one};

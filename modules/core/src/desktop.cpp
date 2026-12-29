@@ -33,6 +33,8 @@ namespace {
 constexpr std::uint32_t kPointer = 0x7fff'fff0;                            // the device every program is told a pointer by
 constexpr std::uint32_t kFingers = 0x7fff'fff1, kKeyboard = 0x7fff'fff2;
 constexpr double kReach = 6, kLeast = 96;                                  // of an edge, for a hand; the least a hand makes a window
+constexpr std::uint64_t kRests = 400'000'000;                              // a finger that stays so long upon a title picks its window up (ns)
+constexpr double kGlides = 0.4;                                            // a strip let go of lands where it would be after so long (seconds)
 constexpr std::uint32_t kNothing = 0xff000000, kDrop = 0x60305080;
 
 using Message = openhal::display::Message;
@@ -94,6 +96,10 @@ struct Hand {                                                              // a 
     Sides               sides {};
     layout::Rect        from {};                                           // where it was
     std::optional<layout::DragSession> session;
+    // Of a finger: since when it is there, and how fast the strip of windows goes along with it (pixels a second).
+    std::optional<std::uint64_t> finger;
+    std::uint64_t       last { 0 };
+    double              speed { 0 };
 };
 
 // Of a place upon an axis, the nearest pixel of so many; and the other way.
@@ -828,7 +834,7 @@ struct Desktop::State {
         pointing = pointing || by_hand;
         if (width == 0 || !pointing) return;
         x = std::clamp(to_x, 0, width - 1), y = std::clamp(to_y, 0, height - 1);
-        if (hand) return carries();
+        if (hand) return carries(when);
         Upon to = pressed_on;
         if (!to)
             if (const auto [p, s] = beneath(x, y); s && has(s->at, x, y)) to = {p->number, s->display};
@@ -876,36 +882,67 @@ struct Desktop::State {
             arranged();
         } else if (!turns.empty() && over) report(*program(over.program), std::move(turns), when);
     }
-    // A finger is told of upon the surface it came down on.
-    Upon                   fingers_on;
-    std::set<std::int32_t> fingers;
-    std::int32_t           slot { 0 };
+    // A finger is told of upon the surface it came down on; one that came down upon what is the desktop's is a hand of its own.
+    Upon                        fingers_on;
+    std::set<std::int32_t>      fingers;
+    std::int32_t                slot { 0 };
+    std::optional<std::int32_t> finger;                                    // the slot of that one
+    std::pair<std::int32_t, std::int32_t> pointer_was;                     // which the pointer does not go with
+    // What that one does; the others do nothing meanwhile. `of`: the slot these begin with.
+    void carried_by(std::span<const Event> events, std::int32_t of, std::uint64_t when) {
+        bool moved = false, gone = false;
+        for (const auto& e : events) {
+            if (e.type != ev::abs) continue;
+            if (e.code == ev::abs_slot) of = e.value;
+            else if (of != *finger) continue;
+            else if (e.code == ev::abs_tracking) gone = e.value < 0;
+            else if (e.code == ev::abs_touch_x) x = pixel_of(e.value, width), moved = true;
+            else if (e.code == ev::abs_touch_y) y = pixel_of(e.value, height), moved = true;
+        }
+        if (moved && hand) carries(when);
+        if (!gone) return;
+        if (hand) lets_go(when);
+        std::tie(x, y) = pointer_was, finger.reset();
+    }
     void touched(const input::Capabilities& device, std::span<const Event> events, std::uint64_t when) {
         const auto value = [&](std::uint16_t code) -> std::optional<std::int32_t> {
             for (const auto& e : events)
                 if (e.type == ev::abs && e.code == code) return e.value;
             return std::nullopt;
         };
+        auto of = slot;                                                    // the one these begin with
+        for (const auto& e : events)
+            if (e.type == ev::abs && e.code == ev::abs_slot) slot = e.value;
+        if (finger) return carried_by(events, of, when);
         if (!fingers_on) {
             const auto to_x = value(ev::abs_touch_x), to_y = value(ev::abs_touch_y);
-            if (!to_x || !to_y) return;
-            if (const auto at_x = pixel_of(*to_x, width), at_y = pixel_of(*to_y, height); trusted_at(at_x, at_y)) {
+            if (!to_x || !to_y || value(ev::abs_tracking).value_or(-1) < 0) return;
+            const auto at_x = pixel_of(*to_x, width), at_y = pixel_of(*to_y, height);
+            if (trusted_at(at_x, at_y)) {
                 x = person_x = at_x, y = person_y = at_y, by_person = true;
                 return answered();
             }
-            auto [p, s] = beneath(pixel_of(*to_x, width), pixel_of(*to_y, height));
+            auto [p, s] = beneath(at_x, at_y);
             s = dismiss(p, s);
+            if (s) pressed_upon(*p, *s);
+            // Upon what is the desktop's, a finger does as the pointer does there.
+            const auto was = std::pair{std::exchange(x, at_x), std::exchange(y, at_y)};
+            if (!hand && (s ? takes(*p, *s, s, ev::left) : takes_plane())) {
+                finger = value(ev::abs_slot).value_or(of), pointer_was = was;
+                if (hand) hand->finger = when, hand->last = when;
+                return;
+            }
+            std::tie(x, y) = was;
             if (!s) return;
             fingers_on = {p->number, s->display};
-            if (s->as != As::list && s->as != As::tip) type_to(fingers_on);
             tell(*p, input::Capabilities{.device = kFingers, .kinds = input::kind::touch, .display = fingers_on.display, .axes = device.axes});
         }
         const auto* const s = shape(fingers_on);
         input::Report     to{.device = kFingers, .when = when};
         for (auto e : events) {
             const auto upon = [&](std::int32_t all, std::int32_t from, std::int32_t of) { return axis_of(pixel_of(e.value, all) - from, of); };
-            if (e.type == ev::abs && e.code == ev::abs_slot) slot = e.value;
-            else if (e.type == ev::abs && e.code == ev::abs_tracking) e.value >= 0 ? void(fingers.insert(slot)) : void(fingers.erase(slot));
+            if (e.type == ev::abs && e.code == ev::abs_slot) of = e.value;
+            else if (e.type == ev::abs && e.code == ev::abs_tracking) e.value >= 0 ? void(fingers.insert(of)) : void(fingers.erase(of));
             else if (s && e.type == ev::abs && e.code == ev::abs_touch_x) e.value = upon(width, s->at.x, s->at.width);
             else if (s && e.type == ev::abs && e.code == ev::abs_touch_y) e.value = upon(height, s->at.y, s->at.height);
             to.events.push_back(e.packed());
@@ -924,32 +961,35 @@ struct Desktop::State {
             auto [p, s] = beneath(x, y);
             s = dismiss(p, s);
             if (s) {
-                if (s->as != As::list && s->as != As::tip) {
-                    const auto on = s->display;
-                    interface_typed = interface_typed && p->run.shell;
-                    type_to({p->number, on});
-                }
-                if (const auto what = area_at(*s)) {
-                    buttons.insert(button);
-                    return borders(*p, *s, button, *what);                 // of a border of its own: the desktop's too
-                }
-                if (auto* const again = shape(*p, over.program == p->number ? over.display : s->display); again && again->window && (!has(again->at, x, y) || (again->framed && sides_at(*again).any()))) {
-                    buttons.insert(button);
-                    return titled(*p, *again, button);                     // its title is the desktop's
-                }
+                pressed_upon(*p, *s);
+                if (takes(*p, *s, shape(*p, over.program == p->number ? over.display : s->display), button)) return void(buttons.insert(button));
                 pressed_on = over;
-            } else if (plane.view() == layout::View::wuxian) {
-                buttons.insert(button);
-                hand = Hand{.x = x / scale(), .y = y / scale()};           // the plane itself, which goes with the hand
-                return;
-            }
+            } else if (takes_plane()) return void(buttons.insert(button));
         }
         down ? void(buttons.insert(button)) : void(buttons.erase(button));
-        if (!down && hand && buttons.empty()) return lets_go();
+        if (!down && hand && !finger && buttons.empty()) return lets_go(when);
         if (auto* const p = program(over.program)) report(*p, {{ev::key, button, down}}, when);
         if (buttons.empty() && std::exchange(pressed_on, {})) moves(x, y, when);
     }
     std::uint16_t ignored { 0 };                                           // pressed upon what the desktop says itself
+    // Who is pressed upon is typed to, but for a list and a tip.
+    void pressed_upon(const Program& p, const Shape& s) {
+        if (s.as == As::list || s.as == As::tip) return;
+        interface_typed = interface_typed && p.run.shell;
+        type_to({p.number, s.display});
+    }
+    // A hand upon what is the desktop's there: a border that a program left to it, a title or an edge (of `framed`).
+    bool takes(Program& p, Shape& s, Shape* framed, std::uint16_t button) {
+        if (const auto what = area_at(s)) return borders(p, s, button, *what), true;
+        if (!framed || !framed->window || (has(framed->at, x, y) && !(framed->framed && sides_at(*framed).any()))) return false;
+        return titled(p, *framed, button), true;
+    }
+    // Or upon the plane itself, which goes with the hand.
+    bool takes_plane() {
+        if (plane.view() != layout::View::wuxian) return false;
+        hand = Hand{.x = x / scale(), .y = y / scale()};
+        return true;
+    }
     void titled(Program& p, Shape& s, std::uint16_t button) {
         if (button != ev::left) return;
         const auto sides = sides_at(s);
@@ -1002,10 +1042,29 @@ struct Desktop::State {
                   .right = what >= area::top_right && what <= area::bottom_right, .bottom = what >= area::bottom_right && what <= area::bottom_left});
     }
     layout::Rect logical(const Rect& r) const { return {r.x / scale(), r.y / scale(), r.width / scale(), r.height / scale()}; }
-    void carries() {
+    // Whether the windows lie along a strip that is longer than the screen: it goes along with a finger.
+    bool goes_along(WindowId id) const {
+        const auto workspace = plane.workspace_of(id);
+        const auto* const info = workspace ? plane.workspace_info(*workspace) : nullptr;
+        if (!info || info->rule != layout::Rule::tile || info->flow != layout::Flow::horizontal) return false;
+        if (plane.view() != layout::View::workspace || plane.floating(id) || plane.fullscreen(id)) return false;
+        for (const auto& [number, p] : programs)
+            for (const auto& s : p->shapes)
+                if (s.window && plane.workspace_of(s.window) == workspace && !plane.floating(s.window) && (s.place.x < 0 || s.place.x + s.place.width > size().width)) return true;
+        return false;
+    }
+    void carries(std::uint64_t when) {
         const double at_x = x / scale(), at_y = y / scale();
+        // A finger along a title at once: the strip goes with it. One that rested there first has picked the window up.
+        if (hand->finger && hand->window && !hand->session && !hand->sides.any() && when - *hand->finger < kRests) {
+            const auto along = std::abs(at_x - hand->x), aside = std::abs(at_y - hand->y);
+            if (std::hypot(along, aside) < 8) return;
+            if (along > aside && goes_along(hand->window)) hand->window = 0;
+        }
         if (hand->window == 0) {
-            plane.pan(at_x - std::exchange(hand->x, at_x), at_y - std::exchange(hand->y, at_y));
+            const auto along = at_x - std::exchange(hand->x, at_x);
+            if (const auto since = static_cast<double>(when - std::exchange(hand->last, when)) / 1e9; hand->finger && since > 0) hand->speed = hand->speed == 0 ? along / since : std::lerp(along / since, hand->speed, std::exp(-since / 0.04));
+            plane.pan(along, at_y - std::exchange(hand->y, at_y));
             return lay(), damage(whole());
         }
         if (const auto& sides = hand->sides; sides.any()) {
@@ -1021,12 +1080,26 @@ struct Desktop::State {
         if (!hand->session && std::hypot(at_x - hand->x, at_y - hand->y) >= 4) hand->session = plane.begin_drag(hand->window, hand->x, hand->y);
         if (hand->session) damage(whole());
     }
-    void lets_go() {
+    void lets_go(std::uint64_t when) {
         const auto done = *std::exchange(hand, std::nullopt);
+        if (done.finger && done.window == 0 && plane.view() == layout::View::workspace) return lands(when - done.last < 100'000'000 ? done.speed : 0);
         if (done.session) {
             plane.drop(*done.session, plane.drop_at(*done.session, x / scale(), y / scale()));
             arranged();
         }
+    }
+    // A strip that a finger let go of comes to rest with a window at the start of the screen: a neighbour, or the one it was at.
+    // That one is typed to, where the one typed to is not seen whole.
+    void lands(double speed) {
+        const auto most = size().width / 2;
+        plane.pan(std::clamp(speed * kGlides, -most, most), 0);
+        plane.snap_scroll();
+        const auto placed = plane.arrange(size(), kept);
+        const auto whole_seen = [&](const layout::Placement& each) { return each.tiled && each.rect.x >= -0.5 && each.rect.x + each.rect.width <= size().width + 0.5; };
+        const auto on = std::ranges::find(placed, plane.focused().value_or(0), &layout::Placement::id);
+        if (on == placed.end() || !whole_seen(*on))
+            if (const auto first = std::ranges::find_if(placed, whole_seen); first != placed.end()) plane.focus(first->id);
+        arranged();
     }
     // What popped up goes when a person presses elsewhere, but for what they press upon and that is of; that one, where it is
     // now (its neighbours are gone).

@@ -43,10 +43,10 @@ std::string window(int number, std::string_view title, std::string_view at, bool
     return std::format(R"({{"window":{},"title":"{}","program":"notes","run":1,"workspace":1,"at":{},"as":"placed","shown":true,"focused":{},"held":{}}})", number, title, at, focused, held);
 }
 // As `desktop.state` answers it.
-Facts facts(std::uint64_t version, std::string_view windows, std::uint64_t log = 0, std::string_view view = "workspace") {
-    auto value = omui::parse_json(std::format(R"({{"version":{},"view":"{}","screen":[800,600],"camera":[0,0,1],"current":1,"front":{{"window":1,"title":"A letter","program":"notes"}},"trusted":[0,0,120,36],"stopped":false,
+Facts facts(std::uint64_t version, std::string_view windows, std::uint64_t log = 0, std::string_view view = "workspace", std::string_view screen = "[800,600]") {
+    auto value = omui::parse_json(std::format(R"({{"version":{},"view":"{}","screen":{},"camera":[0,0,1],"current":1,"front":{{"window":1,"title":"A letter","program":"notes"}},"trusted":[0,0,120,36],"stopped":false,
         "waiting":0,"log":{},"workspaces":[{{"workspace":1,"name":"","rule":"tile","windows":1,"at":[0,0,800,600],"current":true}},{{"workspace":2,"name":"Letters","rule":"tile","windows":0,"at":[0,0,800,600],"current":false}}],
-        "windows":[{}],"programs":[{{"run":1,"name":"notes","actor":"","confined":""}}],"places":[{{"name":"person","path":"","actor":"","position":"owner"}},{{"name":"ada","path":"","actor":"agent:ada","position":""}}]}})", version, view, log, windows));
+        "windows":[{}],"programs":[{{"run":1,"name":"notes","actor":"","confined":""}}],"places":[{{"name":"person","path":"","actor":"","position":"owner"}},{{"name":"ada","path":"","actor":"agent:ada","position":""}}]}})", version, view, screen, log, windows));
     expect(fatal(value.has_value()));
     auto out = facts_of(*std::move(value));
     expect(fatal(out.has_value()));
@@ -59,11 +59,11 @@ struct Table {
     StandIn        desk;
     Interface      interface;
 
-    explicit Table(std::vector<std::filesystem::path> given = {plugins()}, std::filesystem::path own = {})
-        : ground{{.size = {800, 600}, .background = omui::Color::transparent()}}, over{{.size = {800, 600}, .background = omui::Color::transparent()}},
+    explicit Table(std::vector<std::filesystem::path> given = {plugins()}, std::filesystem::path own = {}, omui::Size size = {800, 600})
+        : ground{{.size = size, .background = omui::Color::transparent()}}, over{{.size = size, .background = omui::Color::transparent()}},
           interface{ground.runtime(), over.runtime(), {.plugins = std::move(given), .own = std::move(own), .clock = [this] { return clock; }, .local = [](std::int64_t at) { return at; }}} {
         interface.meets(desk);
-        interface.told(facts(1, window(1, "A letter", "[0,36,800,564]", true)));
+        interface.told(facts(1, window(1, "A letter", std::format("[0,36,{},{}]", size.width, size.height - 36), true), 0, "workspace", std::format("[{},{}]", size.width, size.height)));
         over.settle(omui::seconds(1));
     }
     // A person's verb, as a view's press asks it.
@@ -94,6 +94,19 @@ UTest Shell__TheBarIsTheFacts{"Shell.TheBarIsTheFacts", tag{"shell"}, [] {
     // A press is the operation an agent would ask.
     table.over.click("bar.overview");
     expect(table.desk.times(R"("op":"desktop.overview")") == 1);
+}};
+
+UTest Shell__OnATelephoneNothingLiesOverAnother{"Shell.OnATelephoneNothingLiesOverAnother", tag{"shell"}, [] {
+    Table      table({plugins()}, {}, {411, 914});
+    const auto kept = 120.0f, front = table.over.bounds("bar.front").x, end = table.over.bounds("bar.front").right();
+    expect(front >= kept) << "what the desktop keeps for itself is clear: " << front;
+    expect(table.over.bounds("bar.agents").x >= end && table.over.bounds("bar.time").x >= table.over.bounds("bar.agents").right() && table.over.bounds("bar.time").right() <= 411)
+        << "the middle gives way to who works here and the time";
+    expect(table.over.bounds("bar.front").width >= 60);
+    table.over.key(omui::Key::space, omui::Modifiers{omui::Modifier::meta});
+    table.over.settle(omui::seconds(1));
+    const auto find = table.over.bounds("find.field");
+    expect(find.x >= 0 && find.right() <= 411 && find.width > 380) << std::format("what finds: {} … {}", find.x, find.right());
 }};
 
 UTest Shell__AKeyOpensWhatFinds{"Shell.AKeyOpensWhatFinds", tag{"shell"}, [] {

@@ -81,7 +81,7 @@ jobs:
       # The desktop's own packages keep their tests beside them: the core upon a display in the test's own process, held
       # to opensal's checks; the agent's operations; the letters; the interface without a screen.
       - name: Test the desktop's packages
-        run: mcpp test -p odesk.core -p odesk.agent -p odesk.letters -p odesk.programs -p odesk.shell
+        run: mcpp test -p xdesk.xdesk-layout -p odesk.core -p odesk.agent -p odesk.letters -p odesk.programs -p odesk.shell
 
       - name: Gate (failures and requirements)
         run: mtest gate --set full --group "$GITHUB_RUN_ID-$RUNNER_OS-$RUNNER_ARCH"
@@ -130,7 +130,7 @@ jobs:
           ls -l images
 
       - name: Test the desktop's packages as images
-        run: mcpp test -p odesk.core -p odesk.agent -p odesk.letters -p odesk.programs -p odesk.shell --target ${{ matrix.arch }}-openkal
+        run: mcpp test -p xdesk.xdesk-layout -p odesk.core -p odesk.agent -p odesk.letters -p odesk.programs -p odesk.shell --target ${{ matrix.arch }}-openkal
 
       - uses: actions/upload-artifact@v4
         with: { name: "images-${{ matrix.arch }}", path: images/, retention-days: 7 }

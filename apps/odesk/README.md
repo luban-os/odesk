@@ -25,4 +25,6 @@ odesk approvals            # what agents wait to be allowed; `odesk approve 1 ye
 
 Keys: Super and 1 to 9 a workspace; Super+W the whole plane, and back; Super+F all of the screen; Super+Q asks a window to close; Super and an arrow the window that way; Alt+Tab the next.
 
+A finger: along a title, the next window, where they do not all fit; kept upon it first, it picks the window up; upon the plane, it moves the plane. Within a window it is the program's.
+
 The displays beneath are openhal's: the program `openhal-display` is beside this one or on `PATH`, or `OPENHAL_DISPLAY` names another. An application a person installed is shown by omui's player, `omui-player` beside this program or on `PATH`. What runs on the desktop's behalf is in the session's own directory (`$XDG_RUNTIME_DIR/odesk`), which is this user's alone.

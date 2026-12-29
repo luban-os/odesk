@@ -6,7 +6,8 @@ const say = (key: string, args = "") => ({ expr: `tr('bar.${key}'${args && `, ${
 const one = { wrap: false, max_lines: 1 };
 const words = (id: string, text: unknown, props = {}) => ({ type: "text", id: at(id), props: { text, style: "caption", color: "text_muted", ...one, ...props } });
 const icon = (id: string, name: unknown, props = {}) => ({ type: "icon", id: at(id), props: { name, color: "text_muted", size: 15, ...props } });
-const side = (id: string, justify: string, children: unknown[], props = {}) => ({ type: "row", id: at(id), props: { grow: 1, basis: 0, min_width: 0, height: "100%", align: "center", justify, gap: 4, ...props }, children });
+// The two sides are as wide as each other where there is room; where there is not, the middle gives way before what they say.
+const side = (id: string, justify: string, children: unknown[], props = {}) => ({ type: "row", id: at(id), props: { grow: 1, basis: 0, height: "100%", align: "center", justify, gap: 4, ...props }, children });
 
 export default defineView({
   omui: "0.1",
@@ -47,13 +48,13 @@ export default defineView({
             ],
           },
           { type: "more", id: at("start.more"), props: { label: say("more") } },
-        ], { overflow: "fold" }),
+        ], { overflow: "fold", min_width: { expr: "room.start" } }),
         {
           type: "row",
           id: at("front"),
-          props: { width: 360, shrink: 1, min_width: 160, height: 24, padding_x: 10, gap: 8, align: "center", background: "background", radius: 7, clip: true, label: say("find") },
+          props: { width: 360, shrink: 1, min_width: 60, height: 24, padding_x: 10, gap: 8, align: "center", background: "background", radius: 7, clip: true, label: say("find") },
           on: { press: [{ verb: "interface.open", args: { view: "'find'" } }] },
-          children: [icon("front.icon", "search", { size: 13 }), words("front.title", { expr: "state.front.title == '' ? tr('bar.nothing') : state.front.title" }, { grow: 1, min_width: 0, align: "center" }), words("front.keys", say("keys"), { color: "text_disabled", shrink: 0 })],
+          children: [icon("front.icon", "search", { size: 13 }), words("front.title", { expr: "state.front.title == '' ? tr('bar.nothing') : state.front.title" }, { grow: 1, min_width: 0, align: "center" }), { if: "state.screen[0] >= 600", then: [words("front.keys", say("keys"), { color: "text_disabled", shrink: 0 })] }],
         },
         side("end", "end", [
           {

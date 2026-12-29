@@ -21,3 +21,9 @@ kind = "lib"
 
 [dependencies]
 openwx = { path = "../openwx" }
+
+[test]
+programs = "directory"
+
+[dev-dependencies]
+mcpplibs.mtest = "0.11.7"
