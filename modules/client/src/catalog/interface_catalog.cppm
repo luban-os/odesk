@@ -7,7 +7,7 @@ import meng.agent.control;
 
 // The catalog's prose, after its mark (mlibs.apart): what an agent asks for, not read as the program starts.
 namespace odesk::interface_catalog::carried {
-inline constexpr char words_block[] = "\0" "omui.apart\0" "data\0" "439\0" "" R"words(the facts it was drawn fromeach [window, x, y, width, height, opacity], logical pixels of the screen, a title with it[top, right, bottom, left], logical pixelswhether it isany of `ground`, `space`, `title`, `title_focused`, `ink`, `ink_focused`, `edge`, `close`, each "#rrggbb"interface.present once, of the version read and with no window: after that a window put elsewhere waits, a sixteenth of a second at most, for the way it is given.)words";
+inline constexpr char words_block[] = "\0" "omui.apart\0" "data\0" "900\0" "" R"words(the facts it was drawn fromeach [window, x, y, width, height, opacity], logical pixels of the screen, a title with it[top, right, bottom, left], logical pixelswhether it isany of `ground`, `space`, `title`, `title_focused`, `ink`, `ink_focused`, `edge`, `close`, each "#rrggbb"the version an answer gave; none: as it is nowit is of another version wherever it moves to as wellseconds to wait for another, 60 at the most (30)device pixels for a logical oneeach {name, size: [width, height], hot: [x, y], base64}: device pixels, 256 at the most, each blue, green, red and opacity, multiplied by itthere are no others, of any densitythe way from one to another is drawn too: its first picture is waited for a sixtieth of a second at the mostinterface.present once, of the version read and with no window: after that a window put elsewhere waits, a sixteenth of a second at most, for the way it is given.)words";
 inline constexpr const char* words = words_block + 21;
 }  // namespace odesk::interface_catalog::carried
 
@@ -26,6 +26,17 @@ inline constexpr std::array<meng::agent::control::Parameter, 1> parameters_inter
 inline constexpr std::array<meng::agent::control::Parameter, 1> parameters_interface_style{{
     {"colours", "json", std::string_view{carried::words + 172, 105}, false},
 }};
+inline constexpr std::array<meng::agent::control::Parameter, 3> parameters_interface_pointer{{
+    {"since", "integer", std::string_view{carried::words + 277, 46}, true},
+    {"places", "bool", std::string_view{carried::words + 323, 53}, true},
+    {"most", "number", std::string_view{carried::words + 376, 48}, true},
+}};
+inline constexpr std::array<meng::agent::control::Parameter, 4> parameters_interface_pointers{{
+    {"scale", "number", std::string_view{carried::words + 424, 31}, false},
+    {"pictures", "json", std::string_view{carried::words + 455, 140}, false},
+    {"whole", "bool", std::string_view{carried::words + 595, 35}, true},
+    {"moves", "bool", std::string_view{carried::words + 630, 108}, true},
+}};
 inline constexpr std::array<std::string_view, 1> examples_interface_present{{
     "{\"op\":\"interface.present\",\"version\":0,\"windows\":[]}",
 }};
@@ -38,20 +49,28 @@ inline constexpr std::array<std::string_view, 1> examples_interface_type{{
 inline constexpr std::array<std::string_view, 1> examples_interface_style{{
     "{\"op\":\"interface.style\",\"colours\":{\"ground\":\"#16181d\"}}",
 }};
+inline constexpr std::array<std::string_view, 1> examples_interface_pointer{{
+    "{\"op\":\"interface.pointer\"}",
+}};
+inline constexpr std::array<std::string_view, 1> examples_interface_pointers{{
+    "{\"op\":\"interface.pointers\",\"scale\":1,\"pictures\":[],\"whole\":true}",
+}};
 
 // The desktop's interface: a program that draws a layer beneath the windows and one above, and says where windows are drawn while they move. The windows' pictures are the desktop's to put there; what is on the desktop is the subject `desktop`.
-inline constexpr std::array<meng::agent::control::CatalogEntry, 4> catalog{{
+inline constexpr std::array<meng::agent::control::CatalogEntry, 6> catalog{{
     {{"interface.present", openas::Effect::read, false}, "Where windows are drawn now: every one that is not where the facts of `version` say; the others are there", parameters_interface_present, "json", meng::agent::control::Cost::instant, "", false, false, false, examples_interface_present},
     {{"interface.room", openas::Effect::reversible, false}, "What of the screen the interface keeps for itself, a bar's height: windows are arranged beside it, but one that is fullscreen", parameters_interface_room, "json", meng::agent::control::Cost::instant, "none: said again with what was kept before; nothing is when the interface ends", false, false, false, examples_interface_room},
     {{"interface.type", openas::Effect::reversible, false}, "The interface is typed to, for what it shows a person writes in; or no longer, and who was typed to is again. Super and the space bar say so too, and it is given that stroke", parameters_interface_type, "json", meng::agent::control::Cost::instant, "the same with the other", false, false, false, examples_interface_type},
     {{"interface.style", openas::Effect::reversible, false}, "The colours of what the desktop draws by itself: titles, edges, the ground where the interface is not", parameters_interface_style, "json", meng::agent::control::Cost::instant, "none: said again with the colours before", false, false, false, examples_interface_style},
+    {{"interface.pointer", openas::Effect::read, false}, "The person's pointer as it is, once it is of another version than `since`: what it is called, whether something is pressed, whether it is sought (its person shakes it), upon which screen and where. For who draws it", parameters_interface_pointer, "json", meng::agent::control::Cost::bounded, "", false, false, false, examples_interface_pointer},
+    {{"interface.pointers", openas::Effect::reversible, false}, "How the person's pointer is drawn, by its name, upon screens of a density. A name without a picture is the system's own, and one that a program drew stays as it is; so it is with all of them when the interface ends", parameters_interface_pointers, "json", meng::agent::control::Cost::instant, "said with no picture and `whole`: the system's own again", false, false, false, examples_interface_pointers},
 }};
 
 inline constexpr std::array<std::string_view, 1> steps_take_over_the_ways{{
     "{\"op\":\"interface.present\",\"version\":0,\"windows\":[]}",
 }};
 inline constexpr std::array<meng::agent::control::Task, 1> guide_tasks{{
-    {"take-over-the-ways", "Draw windows' ways yourself from now on", steps_take_over_the_ways, std::string_view{carried::words + 277, 162}},
+    {"take-over-the-ways", "Draw windows' ways yourself from now on", steps_take_over_the_ways, std::string_view{carried::words + 738, 162}},
 }};
 inline constexpr meng::agent::control::Guide guide{"The desktop's interface: a program that draws a layer beneath the windows and one above, and says where windows are drawn while they move. The windows' pictures are the desktop's to put there; what is on the desktop is the subject `desktop`.", guide_tasks};
 }  // namespace odesk::interface_catalog
@@ -59,7 +78,7 @@ inline constexpr meng::agent::control::Guide guide{"The desktop's interface: a p
 // The listing (interface.ops.json), as written beside this file, after its mark (mlibs.apart: data a page
 // carries apart until it is first read — a reader asks for it through mlibs::apart::present).
 namespace odesk::interface_catalog::carried {
-inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "3221\0" "" R"listing({
+inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "5191\0" "" R"listing({
   "kind": "omui.ops",
   "version": 2,
   "product": "interface",
@@ -76,7 +95,13 @@ inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "3221\0" "" R"lis
      "inputSchema": {"type": "object", "properties": {"on": {"type": "boolean", "description": "whether it is"}}, "required": ["on"]}},
     {"name": "interface.style", "description": "The colours of what the desktop draws by itself: titles, edges, the ground where the interface is not", "effect": "reversible", "person": false, "delegated": false, "cost": "instant", "undo": "none: said again with the colours before", "undoable": false, "cancellable": false, "result": "json",
      "examples": [{"op":"interface.style","colours":{"ground":"#16181d"}}],
-     "inputSchema": {"type": "object", "properties": {"colours": {"description": "any of `ground`, `space`, `title`, `title_focused`, `ink`, `ink_focused`, `edge`, `close`, each \"#rrggbb\""}}, "required": ["colours"]}}
+     "inputSchema": {"type": "object", "properties": {"colours": {"description": "any of `ground`, `space`, `title`, `title_focused`, `ink`, `ink_focused`, `edge`, `close`, each \"#rrggbb\""}}, "required": ["colours"]}},
+    {"name": "interface.pointer", "description": "The person's pointer as it is, once it is of another version than `since`: what it is called, whether something is pressed, whether it is sought (its person shakes it), upon which screen and where. For who draws it", "effect": "read", "person": false, "delegated": false, "cost": "bounded", "undo": "", "undoable": false, "cancellable": false, "result": "json",
+     "examples": [{"op":"interface.pointer"}],
+     "inputSchema": {"type": "object", "properties": {"since": {"type": "integer", "description": "the version an answer gave; none: as it is now"}, "places": {"type": "boolean", "description": "it is of another version wherever it moves to as well"}, "most": {"type": "number", "description": "seconds to wait for another, 60 at the most (30)"}}, "required": []}},
+    {"name": "interface.pointers", "description": "How the person's pointer is drawn, by its name, upon screens of a density. A name without a picture is the system's own, and one that a program drew stays as it is; so it is with all of them when the interface ends", "effect": "reversible", "person": false, "delegated": false, "cost": "instant", "undo": "said with no picture and `whole`: the system's own again", "undoable": false, "cancellable": false, "result": "json",
+     "examples": [{"op":"interface.pointers","scale":1,"pictures":[],"whole":true}],
+     "inputSchema": {"type": "object", "properties": {"scale": {"type": "number", "description": "device pixels for a logical one"}, "pictures": {"description": "each {name, size: [width, height], hot: [x, y], base64}: device pixels, 256 at the most, each blue, green, red and opacity, multiplied by it"}, "whole": {"type": "boolean", "description": "there are no others, of any density"}, "moves": {"type": "boolean", "description": "the way from one to another is drawn too: its first picture is waited for a sixtieth of a second at the most"}}, "required": ["scale", "pictures"]}}
   ],
   "tiers": [],
   "tasks": [
@@ -89,5 +114,5 @@ inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "3221\0" "" R"lis
 }  // namespace odesk::interface_catalog::carried
 
 export namespace odesk::interface_catalog {
-inline constexpr std::string_view listing{carried::listing + 22, 3221};
+inline constexpr std::string_view listing{carried::listing + 22, 5191};
 }  // namespace odesk::interface_catalog

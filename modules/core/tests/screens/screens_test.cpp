@@ -302,6 +302,51 @@ UTest Screens__ThePointerIsWhatIsBeneathIt{"Screens.ThePointerIsWhatIsBeneathIt"
     }
 }};
 
+UTest Screens__ThePointerIsDrawnAsTheInterfaceHasIt{"Screens.ThePointerIsDrawnAsTheInterfaceHasIt", tag{"screens"}, [] {
+    Desk    desk;
+    Program one{*desk.desktop, "one", kRed};
+    auto&   d = *desk.desktop;
+    using Picture = odesk::Desktop::PointerPicture;
+    const auto picture = [](std::string name, std::uint32_t side, std::uint32_t colour) { return Picture{std::move(name), side, side, 2, 3, std::vector<std::uint32_t>(std::size_t{side} * side, colour)}; };
+    const auto is = [&](std::uint32_t screen, std::string_view what, std::source_location at = std::source_location::current()) { expect(sooner([&] { return desk.pointer(screen) == what; }), at) << desk.pointer(screen) << " and not " << what; };
+    expect(d.place(one.facts().id, {100, 100, 400, 326}) && one.lies({100, 100, 400, 326}));
+    d.points(300, 300), is(desk.left(), "default");
+    const auto before = d.pointer();
+    expect(before.name == "default" && !before.pressed && before.screen == desk.left() && before.scale == 1 && before.at.x == 300 && before.at.y == 300);
+    // What is given for a name is shown at once where that is the pointer; one with none stays the system's.
+    std::vector<Picture> all;
+    all.push_back(picture("default", 24, 0xff101010)), all.push_back(picture("ew-resize", 24, 0xff202020));
+    expect(d.pointers(1, std::move(all), true)), is(desk.left(), "ff101010 24x24 at 2,3");
+    all.clear(), all.push_back(picture("default", 48, 0xff303030));
+    expect(d.pointers(2, std::move(all), false));
+    d.points(499, 250), is(desk.left(), "ff202020 24x24 at 2,3");
+    d.points(499, 425), is(desk.left(), "nwse-resize");
+    // The next picture of a motion takes the place of the one before.
+    d.points(300, 300);
+    for (std::uint32_t n = 1; n < 6; ++n) all.clear(), all.push_back(picture("default", 24, 0xff000000 | n)), expect(d.pointers(1, std::move(all), false)), is(desk.left(), std::format("ff{:06x} 24x24 at 2,3", n));
+    d.presses(opensal::button::left, true), expect(d.pointer().pressed && d.pointer().version > before.version), d.presses(opensal::button::left, false), expect(!d.pointer().pressed);
+    // One that draws the way from one to another is waited for a little, and no longer.
+    all.clear(), all.push_back(picture("default", 24, 0xff101010)), all.push_back(picture("nwse-resize", 24, 0xff404040));
+    expect(d.pointers(1, std::move(all), false, true)), is(desk.left(), "ff101010 24x24 at 2,3");
+    d.points(499, 425), expect(desk.pointer(desk.left()) == "ff101010 24x24 at 2,3");
+    all.clear(), all.push_back(picture("nwse-resize", 24, 0xff414141)), d.pointers(1, std::move(all), false, true), is(desk.left(), "ff414141 24x24 at 2,3");
+    d.points(300, 300), is(desk.left(), "ff101010 24x24 at 2,3");
+    // Shaken, it is sought; and a moment after no more.
+    for (int turn = 0; turn < 14; ++turn) d.points(turn % 2 ? 200 : 460, 300), std::this_thread::sleep_for(20ms);
+    expect(d.pointer().sought), expect(sooner([&] { return !d.pointer().sought; }));
+    d.points(300, 300);
+    // Upon the denser screen, that one's.
+    d.points(1500, 300), is(desk.right(), "ff303030 48x48 at 2,3"), is(desk.left(), "");
+    expect(d.pointer().screen == desk.right() && d.pointer().scale == 2);
+    // What a program drew stays its own; none of a wrong size is taken; and with none given it is the system's again.
+    all.clear(), all.push_back({"default", 300, 1, 0, 0, std::vector<std::uint32_t>(300)});
+    expect(!d.pointers(1, std::move(all), true));
+    all.clear(), all.push_back({"default", 2, 2, 2, 0, std::vector<std::uint32_t>(4)});
+    expect(!d.pointers(1, std::move(all), true)) << "its point is within it";
+    is(desk.right(), "ff303030 48x48 at 2,3");
+    expect(d.pointers(1, {}, true)), is(desk.right(), "default");
+}};
+
 UTest Screens__AHandCarriesAWindowOverTheEdge{"Screens.AHandCarriesAWindowOverTheEdge", tag{"screens"}, [] {
     Desk    desk;
     Program one{*desk.desktop, "one", kRed};

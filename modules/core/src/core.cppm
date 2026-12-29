@@ -278,6 +278,28 @@ public:
     void room(const layout::Insets& kept);
     void style(const Style& style);
     Style style() const;
+    // How the interface has the person's pointer drawn, by its name, upon screens where `scale` device pixels are a logical one.
+    // A name it gives none for is the provider's own, and what a program drew stays as that drew it.
+    struct PointerPicture {
+        std::string                name;
+        std::uint32_t              width { 0 }, height { 0 }, hot_x { 0 }, hot_y { 0 };    // device pixels
+        std::vector<std::uint32_t> pixels;                                                // 0xOORRGGBB, multiplied by the opacity
+    };
+    // `whole`: there are no others any more. `moves`: it draws the way from one to another, whose first picture is waited for a
+    // sixtieth of a second at the most. False, and nothing is other: one is of no such size.
+    bool pointers(double scale, std::vector<PointerPicture> pictures, bool whole, bool moves = false);
+    // The person's pointer now, for who draws it: of another `version` once it is other, and of another `moved` once it is
+    // elsewhere too.
+    struct PointerNow {
+        std::uint64_t version { 0 }, moved { 0 };
+        std::string   name;                           // none: there is no pointer, or one its program drew
+        bool          pressed { false };
+        bool          sought { false };               // it is shaken: its person looks for it
+        std::uint32_t screen { 0 };
+        double        scale { 1 };                    // of that screen
+        layout::Point at;                             // among the screens, logical pixels
+    };
+    PointerNow pointer() const;
 
     // What stands over everything. A press upon it counts where a person's own device made it and moved the pointer there,
     // and half a second after a question came: nobody answers one by a press that was meant for something else.

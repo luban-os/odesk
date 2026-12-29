@@ -23,6 +23,7 @@ omui.core         = { git = "https://github.com/meng-engine/omui", rev = "f7dc38
 omui.ui.base      = { git = "https://github.com/meng-engine/omui", rev = "f7dc38ff07165741783f1c3343ff3af6f0612670", features = ["palette"] }  # and what finds a catalog's operations
 omui.theme        = { git = "https://github.com/meng-engine/omui", rev = "f7dc38ff07165741783f1c3343ff3af6f0612670" }
 omui.host.desktop = { git = "https://github.com/meng-engine/omui", rev = "f7dc38ff07165741783f1c3343ff3af6f0612670" }
+omui.host.headless = { git = "https://github.com/meng-engine/omui", rev = "f7dc38ff07165741783f1c3343ff3af6f0612670" }  # the pointer, drawn without a window
 omui.host.opensal = { git = "https://github.com/meng-engine/omui", rev = "f7dc38ff07165741783f1c3343ff3af6f0612670" }
 sunrisepeak.hanim = { git = "https://github.com/Sunrisepeak/hanim", rev = "7d895027d57565bc255b413ab77b14afbf451f89", default-features = false }
 mlibs.text.harfbuzz = { git = "https://github.com/meng-engine/mlibs", rev = "310af8699dda4c65c93207699ee51333f5077f23" }
@@ -41,8 +42,7 @@ programs = "directory"
 [dev-dependencies]
 odesk.core         = { path = "../../modules/core" }  # the desktop its program is shown by, in tests/program
 odesk.agent        = { path = "../../modules/agent" }
-osal.headless      = { git = "https://github.com/luban-os/osal.git", rev = "e4b10aaee173f34094cdded5b02b879be756f9f6" }
+osal.headless      = { git = "https://github.com/luban-os/osal.git", rev = "c41140d9fd4bb789ddc6e8139f6a60f846abcc8d" }
 nlohmann.json      = "3.12.0"
 mcpplibs.mtest     = "0.11.7"
-omui.host.headless = { git = "https://github.com/meng-engine/omui", rev = "f7dc38ff07165741783f1c3343ff3af6f0612670" }
 workbench.cts      = { git = "https://github.com/meng-engine/workbench", rev = "fc9aec6820ef41a3b5e5fa3d0a11741ded3703fd" }

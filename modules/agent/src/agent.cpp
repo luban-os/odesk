@@ -900,6 +900,15 @@ std::optional<std::chrono::steady_clock::time_point> DesktopSubject::next() cons
 
 // ── the interface ──
 
+namespace {
+
+std::uint64_t version_of(const Desktop::PointerNow& pointer, bool places) { return places ? pointer.moved : pointer.version; }
+std::string told(const Desktop::PointerNow& pointer, bool places) {
+    return std::format(R"({{"version":{},"name":{},"pressed":{},"sought":{},"screen":{},"scale":{},"at":[{},{}]}})", version_of(pointer, places), json_text(pointer.name), pointer.pressed, pointer.sought, pointer.screen, number(pointer.scale), number(pointer.at.x), number(pointer.at.y));
+}
+
+}  // namespace
+
 InterfaceSubject::InterfaceSubject(Desktop& desktop)
     : Carded{{.name = "interface", .interface_name = "opendesk.interface@0.2", .capabilities = {.observation = false, .control = true}, .operations = interface_catalog::catalog,
               .listing = interface_catalog::listing, .guide = interface_catalog::guide}},
@@ -945,7 +954,51 @@ void InterfaceSubject::operate(std::string_view operation, const Request& reques
         desktop_.style(style);
         return answer.result();
     }
+    if (operation == "interface.pointer") {
+        const auto since = request["since"].integer();
+        const bool places = request["places"].boolean().value_or(false);
+        const auto now = desktop_.pointer();
+        if (!since || static_cast<std::uint64_t>(*since) != version_of(now, places)) {
+            answer.data(told(now, places));
+            return answer.result();
+        }
+        const auto most = std::clamp(request["most"].number().value_or(30), 0.0, 60.0);
+        waits_.push_back({version_of(now, places), places, std::chrono::steady_clock::now() + std::chrono::microseconds{std::llround(most * 1e6)}, answer.later()});
+        return;
+    }
+    if (operation == "interface.pointers") {
+        const auto pictures = request["pictures"];
+        std::vector<Desktop::PointerPicture> all;
+        for (std::size_t i = 0; i < pictures.size(); ++i) {
+            const auto each = pictures[i];
+            const auto size = numbers(each["size"], 2), hot = numbers(each["hot"], 2);
+            const auto bytes = mlibs::base64::decode(each["base64"].text().value_or(""));
+            if (!size || !hot || !bytes || std::ranges::any_of(*size, [](double side) { return side < 1 || side > 256; }) || std::ranges::any_of(*hot, [](double at) { return at < 0; }) || bytes->size() != static_cast<std::size_t>((*size)[0]) * static_cast<std::size_t>((*size)[1]) * 4)
+                return wrong("a pointer is {name, size: [width, height], hot: [x, y], base64}, four bytes a pixel, 256 a side at the most");
+            Desktop::PointerPicture one{std::string(each["name"].text().value_or("")), static_cast<std::uint32_t>((*size)[0]), static_cast<std::uint32_t>((*size)[1]), static_cast<std::uint32_t>((*hot)[0]), static_cast<std::uint32_t>((*hot)[1]), {}};
+            one.pixels.resize(bytes->size() / 4);
+            std::memcpy(one.pixels.data(), bytes->data(), bytes->size());
+            all.push_back(std::move(one));
+        }
+        if (!desktop_.pointers(request["scale"].number().value_or(1), std::move(all), request["whole"].boolean().value_or(false), request["moves"].boolean().value_or(false))) return wrong("a pointer has a name, and a point within it");
+        return answer.result();
+    }
     answer.fail(openas::error_code::not_found, std::format("the interface has no operation `{}`", operation));
+}
+void InterfaceSubject::poll() {
+    if (waits_.empty()) return;
+    const auto now = desktop_.pointer();
+    const auto moment = std::chrono::steady_clock::now();
+    std::erase_if(waits_, [&](Waits& one) {
+        if (one.since == version_of(now, one.places) && moment < one.until) return false;
+        one.answer.data(told(now, one.places));
+        one.answer.result();
+        return true;
+    });
+}
+std::optional<std::chrono::steady_clock::time_point> InterfaceSubject::next() const {
+    if (waits_.empty()) return std::nullopt;
+    return std::ranges::min(waits_, {}, &Waits::until).until;
 }
 
 std::shared_ptr<control::Access> access(control::Level level) { return std::make_shared<control::Access>(control::policy_of(level, {})); }

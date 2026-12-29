@@ -22,19 +22,20 @@ sources = ["src/*.cppm", "src/*.cpp"]
 [dependencies]
 xdesk.xdesk-layout = { path = "../layout" }
 openwx.openwx    = { path = "../openwx" }
-osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "e4b10aaee173f34094cdded5b02b879be756f9f6" }
-osal.letters     = { git = "https://github.com/luban-os/osal.git", rev = "e4b10aaee173f34094cdded5b02b879be756f9f6" }
-osal.screen      = { git = "https://github.com/luban-os/osal.git", rev = "e4b10aaee173f34094cdded5b02b879be756f9f6" }  # the pointers it draws where a system has none
-openlifa.opensal = "0.8.1"
+cursorkit.cursorkit = { path = "../cursor" }  # that a pointer is shaken
+osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "c41140d9fd4bb789ddc6e8139f6a60f846abcc8d" }
+osal.letters     = { git = "https://github.com/luban-os/osal.git", rev = "c41140d9fd4bb789ddc6e8139f6a60f846abcc8d" }
+osal.screen      = { git = "https://github.com/luban-os/osal.git", rev = "c41140d9fd4bb789ddc6e8139f6a60f846abcc8d" }  # the pointers it draws where a system has none
+openlifa.opensal = "0.8.2"
 openlifa.openhal = "0.7.0"
 mcpplibs.openkal = ">=0.27.1, <0.28.0"
-openhal.link     = { git = "https://github.com/luban-os/ohal.git", rev = "6fcd6271e9f01c89707b04a9262df8fdba08cfae" }
+openhal.link     = { git = "https://github.com/luban-os/ohal.git", rev = "4ff5b559644b5f34469b329409dcdd52a730fc3c" }
 
 [test]
 programs = "directory"
 
 [dev-dependencies]
-osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "e4b10aaee173f34094cdded5b02b879be756f9f6" }
-osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "e4b10aaee173f34094cdded5b02b879be756f9f6" }
-openlifa.opensal-conformance = "0.8.1"
+osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "c41140d9fd4bb789ddc6e8139f6a60f846abcc8d" }
+osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "c41140d9fd4bb789ddc6e8139f6a60f846abcc8d" }
+openlifa.opensal-conformance = "0.8.2"
 mcpplibs.mtest   = "0.11.7"

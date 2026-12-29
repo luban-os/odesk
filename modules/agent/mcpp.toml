@@ -22,14 +22,14 @@ meng.agent       = { git = "https://github.com/meng-engine/magent", rev = "5036c
 mlibs.json       = { git = "https://github.com/meng-engine/mlibs", rev = "310af8699dda4c65c93207699ee51333f5077f23" }  # the commit magent names
 mlibs.utils      = { git = "https://github.com/meng-engine/mlibs", rev = "310af8699dda4c65c93207699ee51333f5077f23" }  # base64
 openlifa.openas  = "0.2.8"
-openlifa.opensal = "0.8.1"
-osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "e4b10aaee173f34094cdded5b02b879be756f9f6" }
+openlifa.opensal = "0.8.2"
+osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "c41140d9fd4bb789ddc6e8139f6a60f846abcc8d" }
 
 [test]
 programs = "directory"
 
 [dev-dependencies]
-osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "e4b10aaee173f34094cdded5b02b879be756f9f6" }
+osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "c41140d9fd4bb789ddc6e8139f6a60f846abcc8d" }
 nlohmann.json    = "3.12.0"
 openlifa.opendesk-conformance = { git = "https://github.com/openlifa/opendesk", rev = "5cfeb866bea64d5fd4ddaebe8a03e67cd2bc5fe0" }
 mcpplibs.mtest   = "0.11.7"

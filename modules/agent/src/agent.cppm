@@ -271,9 +271,19 @@ public:
     explicit InterfaceSubject(Desktop& desktop);
     void operate(std::string_view operation, const meng::agent::Request& request, meng::agent::Answer& answer) override;
     std::uint64_t state_hash() const override;
+    void poll() override;
+    // When it is to be polled next, though nothing comes.
+    std::optional<std::chrono::steady_clock::time_point> next() const;
 
 private:
-    Desktop& desktop_;
+    struct Waits {
+        std::uint64_t                         since { 0 };
+        bool                                  places { false };
+        std::chrono::steady_clock::time_point until;
+        meng::agent::Answer                   answer;
+    };
+    Desktop&           desktop_;
+    std::vector<Waits> waits_;                        // for the pointer to be another
 };
 
 // Who may do what: a person all there is; an agent what can be taken back, and it is asked about the rest (magent's

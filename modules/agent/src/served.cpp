@@ -61,7 +61,10 @@ Served::~Served() = default;
 
 std::expected<void, std::string> Served::start() { return state_->endpoint->start(); }
 void Served::pump() { state_->endpoint->pump(); }
-std::optional<std::chrono::steady_clock::time_point> Served::next() const { return state_->subject.next(); }
+std::optional<std::chrono::steady_clock::time_point> Served::next() const {
+    const auto first = state_->subject.next(), other = state_->interface.next();
+    return first && other ? std::min(*first, *other) : first ? first : other;
+}
 const std::string& Served::name() const { return state_->endpoint->name(); }
 
 }  // namespace odesk::agent

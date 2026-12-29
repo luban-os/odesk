@@ -68,6 +68,7 @@ int main(int count, char** given) {
     // stands between its frames.
     auto desk = odesk::shell::desk_at(*endpoint, {.run = [&host, queue = &(*over)->runtime().queue()](std::function<void()> what) { queue->post(std::move(what)), host.wake(); },
                                                   .told = [&](odesk::shell::Facts facts) { interface.told(std::move(facts)); },
+                                                  .pointer = [&](odesk::shell::PointerNow pointer) { interface.told(pointer); },
                                                   .gone = [&](std::string why) { std::println(std::cerr, "odesk-shell: {}", why), host.quit(code = 1); }});
     if (!desk) return refuses(desk.error());
     interface.meets(**desk);
