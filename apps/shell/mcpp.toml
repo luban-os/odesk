@@ -16,21 +16,21 @@ sources = ["src/*.cppm", "src/*.cpp"]
 
 [dependencies]
 odesk.client      = { path = "../../modules/client" }
-"meng.agent"      = { git = "https://github.com/meng-engine/magent", rev = "11d07b2f718680cc7b04fe03e10459874beab00f" }
-meng.agent.control = { git = "https://github.com/meng-engine/magent", rev = "11d07b2f718680cc7b04fe03e10459874beab00f" }
-workbench.view    = { git = "https://github.com/meng-engine/workbench", rev = "ee47e1401890e40e028e3de0db8fc5df9c8eef27" }  # and `workbench`, which it is upon
-omui.core         = { git = "https://github.com/meng-engine/omui", rev = "b0bcbbe6ed4cb04ceca3e551feb9f8954e579952", default-features = false, features = ["view"] }
-omui.ui.base      = { git = "https://github.com/meng-engine/omui", rev = "b0bcbbe6ed4cb04ceca3e551feb9f8954e579952", features = ["palette"] }  # and what finds a catalog's operations
-omui.theme        = { git = "https://github.com/meng-engine/omui", rev = "b0bcbbe6ed4cb04ceca3e551feb9f8954e579952" }
-omui.host.desktop = { git = "https://github.com/meng-engine/omui", rev = "b0bcbbe6ed4cb04ceca3e551feb9f8954e579952" }
-omui.host.opensal = { git = "https://github.com/meng-engine/omui", rev = "b0bcbbe6ed4cb04ceca3e551feb9f8954e579952" }
-sunrisepeak.hanim = { git = "https://github.com/Sunrisepeak/hanim", rev = "e504a3bca4b41d7a6328c3f1e59d872fef649ae4", default-features = false }
-mlibs.text.harfbuzz = { git = "https://github.com/meng-engine/mlibs", rev = "eb9f197adfa7bbe02324a17d43b82310ae8a35de" }
-"mlibs.i18n"      = { git = "https://github.com/meng-engine/mlibs", rev = "eb9f197adfa7bbe02324a17d43b82310ae8a35de" }
-mlibs.i18n.cldr   = { git = "https://github.com/meng-engine/mlibs", rev = "eb9f197adfa7bbe02324a17d43b82310ae8a35de" }
-mcpplibs.mrender  = { git = "https://github.com/meng-engine/mrender", rev = "59ed3dc4ac58290485b7248117c1beeb541f285d" }  # the marks it draws itself
-mlibs.layout      = { git = "https://github.com/meng-engine/mlibs", rev = "eb9f197adfa7bbe02324a17d43b82310ae8a35de" }
-mlibs.utils       = { git = "https://github.com/meng-engine/mlibs", rev = "eb9f197adfa7bbe02324a17d43b82310ae8a35de" }
+"meng.agent"      = { git = "https://github.com/meng-engine/magent", rev = "5036c424dd30ae927a42c4a5bf92555ff18d51f3" }
+meng.agent.control = { git = "https://github.com/meng-engine/magent", rev = "5036c424dd30ae927a42c4a5bf92555ff18d51f3" }
+workbench.view    = { git = "https://github.com/meng-engine/workbench", rev = "fc9aec6820ef41a3b5e5fa3d0a11741ded3703fd" }  # and `workbench`, which it is upon
+omui.core         = { git = "https://github.com/meng-engine/omui", rev = "f7dc38ff07165741783f1c3343ff3af6f0612670", default-features = false, features = ["view"] }
+omui.ui.base      = { git = "https://github.com/meng-engine/omui", rev = "f7dc38ff07165741783f1c3343ff3af6f0612670", features = ["palette"] }  # and what finds a catalog's operations
+omui.theme        = { git = "https://github.com/meng-engine/omui", rev = "f7dc38ff07165741783f1c3343ff3af6f0612670" }
+omui.host.desktop = { git = "https://github.com/meng-engine/omui", rev = "f7dc38ff07165741783f1c3343ff3af6f0612670" }
+omui.host.opensal = { git = "https://github.com/meng-engine/omui", rev = "f7dc38ff07165741783f1c3343ff3af6f0612670" }
+sunrisepeak.hanim = { git = "https://github.com/Sunrisepeak/hanim", rev = "7d895027d57565bc255b413ab77b14afbf451f89", default-features = false }
+mlibs.text.harfbuzz = { git = "https://github.com/meng-engine/mlibs", rev = "310af8699dda4c65c93207699ee51333f5077f23" }
+"mlibs.i18n"      = { git = "https://github.com/meng-engine/mlibs", rev = "310af8699dda4c65c93207699ee51333f5077f23" }
+mlibs.i18n.cldr   = { git = "https://github.com/meng-engine/mlibs", rev = "310af8699dda4c65c93207699ee51333f5077f23" }
+mcpplibs.mrender  = { git = "https://github.com/meng-engine/mrender", rev = "2e169bbeda4995b2b7680088f01aaaa7053c6617" }  # the marks it draws itself
+mlibs.layout      = { git = "https://github.com/meng-engine/mlibs", rev = "310af8699dda4c65c93207699ee51333f5077f23" }
+mlibs.utils       = { git = "https://github.com/meng-engine/mlibs", rev = "310af8699dda4c65c93207699ee51333f5077f23" }
 openlifa.openas   = "0.2.8"
 mcpplibs.os       = "0.4.27"
 mcpplibs.cmdline  = "0.7.0"
@@ -44,5 +44,5 @@ odesk.agent        = { path = "../../modules/agent" }
 osal.headless      = { git = "https://github.com/luban-os/osal.git", rev = "e4b10aaee173f34094cdded5b02b879be756f9f6" }
 nlohmann.json      = "3.12.0"
 mcpplibs.mtest     = "0.11.7"
-omui.host.headless = { git = "https://github.com/meng-engine/omui", rev = "b0bcbbe6ed4cb04ceca3e551feb9f8954e579952" }
-workbench.cts      = { git = "https://github.com/meng-engine/workbench", rev = "ee47e1401890e40e028e3de0db8fc5df9c8eef27" }
+omui.host.headless = { git = "https://github.com/meng-engine/omui", rev = "f7dc38ff07165741783f1c3343ff3af6f0612670" }
+workbench.cts      = { git = "https://github.com/meng-engine/workbench", rev = "fc9aec6820ef41a3b5e5fa3d0a11741ded3703fd" }
