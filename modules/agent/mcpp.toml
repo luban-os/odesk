@@ -18,9 +18,9 @@ odesk.core       = { path = "../core" }
 odesk.client     = { path = "../client" }  # the catalogs: what may be asked
 xdesk.xdesk-layout = { path = "../layout" }
 openwx.openwx    = { path = "../openwx" }
-meng.agent       = { git = "https://github.com/meng-engine/magent", rev = "5036c424dd30ae927a42c4a5bf92555ff18d51f3", features = ["host"] }
-mlibs.json       = { git = "https://github.com/meng-engine/mlibs", rev = "310af8699dda4c65c93207699ee51333f5077f23" }  # the commit magent names
-mlibs.utils      = { git = "https://github.com/meng-engine/mlibs", rev = "310af8699dda4c65c93207699ee51333f5077f23" }  # base64
+meng.agent       = { git = "https://github.com/meng-engine/magent", rev = "87a12b3c17f15df9a97c2ac98c1f2ca47df75575", features = ["host"] }
+mlibs.json       = { git = "https://github.com/meng-engine/mlibs", rev = "a41a60505eea6bf278fd30af7b561f7cfa485452" }  # the commit magent names
+mlibs.utils      = { git = "https://github.com/meng-engine/mlibs", rev = "a41a60505eea6bf278fd30af7b561f7cfa485452" }  # base64
 openlifa.openas  = "0.2.8"
 openlifa.opensal = "0.8.2"
 osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "c41140d9fd4bb789ddc6e8139f6a60f846abcc8d" }
