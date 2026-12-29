@@ -150,8 +150,11 @@ int desktop(int count, char** given) {
     const auto here = os::dirs::runtime();
     if (!here) return refuses("this system says no place for what a session keeps while it runs");
     const auto folder = *here / "odesk";
+    // What programs come in at is the person's alone. An ok image cannot say so of a directory: there it is as private as the
+    // place this system keeps for the person's session.
     std::error_code failed;
     if (std::filesystem::create_directories(folder, failed)) std::filesystem::permissions(folder, std::filesystem::perms::owner_all, failed);
+    if (failed && failed != std::errc::function_not_supported) return refuses(std::format("{} cannot be kept to this person: {}", os::fs::utf8(folder), failed.message()));
 
     auto made = odesk::Desktop::upon(osal::provided(said.is_flag_set("monitors") ? std::vector<std::string>{"--monitors"} : std::vector<std::string>{}), std::move(options));
     if (!made) return refuses(made.error());
@@ -193,8 +196,7 @@ int desktop(int count, char** given) {
     // Its interface comes in at a place of its own, and what it asks is what the person does.
     std::unique_ptr<Interface> interface;
     if (!said.is_flag_set("plain")) {
-        const auto beside = own_folder / std::format("odesk-shell{}", os::conventions().exe_suffix);
-        const auto program = said.value("interface") ? os::fs::from_utf8(*said.value("interface")) : std::filesystem::is_regular_file(beside, failed) ? beside : std::filesystem::path{};
+        const auto program = said.value("interface") ? os::fs::from_utf8(*said.value("interface")) : odesk::program_in(own_folder, "odesk-shell");
         if (!program.empty()) {
             const auto at = folder / kInterface;
             const auto endpoint = endpoint_of(kInterface);

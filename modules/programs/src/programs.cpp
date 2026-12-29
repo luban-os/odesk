@@ -12,6 +12,8 @@ using agent::Startable;
 
 namespace {
 
+bool image(const fs::path& file) { return file.extension() == ".oke" || file.extension() == ".okb"; }
+
 class Here final : public agent::Programs {
 public:
     explicit Here(ProgramsOptions options) : options_{std::move(options)}, installed_{options_.applications} {}
@@ -85,7 +87,8 @@ private:
                 std::error_code none;
                 const auto      name = os::fs::utf8(each.path().stem());
                 constexpr auto  runs = fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec;
-                if (name.empty() || name.starts_with('.') || !each.is_regular_file(none) || (each.status(none).permissions() & runs) == fs::perms::none) continue;
+                if (name.empty() || name.starts_with('.') || !each.is_regular_file(none)) continue;
+                if (!image(each.path()) && (each.status(none).permissions() & runs) == fs::perms::none) continue;
                 if (std::ranges::none_of(out, [&](const auto& known) { return known.first == name; })) out.emplace_back(name, each.path());
             }
         }
@@ -100,12 +103,18 @@ private:
 }  // namespace
 
 ProgramsOptions known_here(const fs::path& beside) {
-    std::error_code none;
-    const auto      player = beside / std::format("omui-player{}", os::conventions().exe_suffix);
-    ProgramsOptions out{.applications = omui::app::own_places().applications, .player = fs::is_regular_file(player, none) ? player : os::env::find_executable("omui-player").value_or(fs::path{}), .folders = {}, .locale = {}};
+    const auto      player = program_in(beside, "omui-player");
+    ProgramsOptions out{.applications = omui::app::own_places().applications, .player = !player.empty() ? player : os::env::find_executable("omui-player").value_or(fs::path{}), .folders = {}, .locale = {}};
     if (const auto data = os::dirs::data()) out.folders.push_back(*data / "odesk" / "programs");
     out.folders.push_back(beside / "programs");
     return out;
+}
+fs::path program_in(const fs::path& folder, std::string_view name) {
+    for (const auto& file : {std::format("{}{}", name, os::conventions().exe_suffix), std::format("{}.oke", name)}) {
+        std::error_code none;
+        if (auto at = folder / os::fs::from_utf8(file); fs::is_regular_file(at, none)) return at;
+    }
+    return {};
 }
 std::shared_ptr<agent::Programs> programs(ProgramsOptions options) { return std::make_shared<Here>(std::move(options)); }
 

@@ -69,15 +69,30 @@ static UTest cases{"odesk.programs", [] {
         expect(known->uninstall("notes").has_value() && known->all().empty() && !known->uninstall("notes"));
     };
 
+    "a program beside another: this system's, or the ok image"_test = [] {
+        const auto root = fresh("beside");
+        expect(odesk::program_in(root, "odesk-shell").empty());
+        put(root / "odesk-shell.oke", "an image");
+        expect(odesk::program_in(root, "odesk-shell") == root / "odesk-shell.oke");
+        const auto own = std::format("odesk-shell{}", os::conventions().exe_suffix);
+        put(root / own, "a program");
+        expect(odesk::program_in(root, "odesk-shell") == root / own);
+    };
+
     "the programs of a folder, by their names; one is started with where it comes in"_test = [] {
         if constexpr (os::is_windows) return;    // what runs is told by its ending there
         const auto root = fresh("folder");
         put(root / "programs" / "says", std::format("#!/bin/sh\nprintf '%s %s' \"$OPENSAL\" \"$#\" > '{}'\nexit 3\n", (root / "said").string()));
         put(root / "programs" / "readme.txt", "no program");
-        fs::permissions(root / "programs" / "says", fs::perms::owner_all);
+        put(root / "programs" / "drawn.oke", "an image, which its loader reads");
+        // An ok image has no word for who may run a file; the rest is a system's.
+        std::error_code none;
+        fs::permissions(root / "programs" / "says", fs::perms::owner_all, none);
         const auto known = odesk::programs({.applications = {}, .player = {}, .folders = {root / "programs", root / "nowhere"}, .locale = {}});
         const auto all = known->all();
-        expect(fatal(all.size() == 1u && all[0].name == "says" && !all[0].installed)) << all.size();
+        expect(!all.empty() && all[0].name == "drawn" && !all[0].installed) << all.size();
+        if (none) return;
+        expect(fatal(all.size() == 2u && all[1].name == "says" && !all[1].installed)) << all.size();
         const auto ended = known->start("says", root / "place");
         expect(fatal(ended.has_value())) << (ended ? "" : ended.error());
         std::optional<int> code;
@@ -87,7 +102,7 @@ static UTest cases{"odesk.programs", [] {
         }
         expect(code == 3) << code.value_or(-1);
         expect(os::fs::read(root / "said").value_or("") == std::format("local:{} 0", (root / "place").string())) << os::fs::read(root / "said").value_or("");
-        const auto none = known->start("nobody", root / "place");
-        expect(!none && none.error().contains("nobody"));
+        const auto nobody = known->start("nobody", root / "place");
+        expect(!nobody && nobody.error().contains("nobody"));
     };
 }};

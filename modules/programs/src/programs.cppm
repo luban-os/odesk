@@ -2,7 +2,8 @@
 //
 //   applications   those a person installed (omui.app: one signed file each, the version before kept); omui's player shows each
 //   programs       the files of a folder that run and show themselves by opensal, by their names: what a system ships,
-//                  Meng Studio among them, and what a person puts there
+//                  Meng Studio among them, and what a person puts there. An ok image runs whatever its file is allowed: its
+//                  loader reads it
 //
 //     auto known = odesk::known_here(own_folder);
 //     oversight.starts(odesk::programs(std::move(known)), folder);
@@ -22,6 +23,8 @@ struct ProgramsOptions {
 // What this person has: their applications, omui's player beside this program or else on the path, and the folders `programs` of
 // their own and beside this program.
 ProgramsOptions                  known_here(const std::filesystem::path& beside);
+// The program of that name in a folder: this system's, or the ok image; none where neither is there.
+std::filesystem::path            program_in(const std::filesystem::path& folder, std::string_view name);
 std::shared_ptr<agent::Programs> programs(ProgramsOptions options);
 
 }  // namespace odesk

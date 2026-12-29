@@ -26,8 +26,9 @@ What it shares with Luban OS comes from [base](https://github.com/luban-os/base)
 ## Build and test
 
 ```bash
-xlings install              # mcpp and mtest, as .xlings.json pins them
+xlings install              # mcpp, mtest and okrun, as .xlings.json pins them
 mcpp build -p odesk.program -p odesk.shell   # the desktop and its interface
+mcpp build -p odesk.program -p odesk.shell --target x86_64-openkal   # one file of each for every system: `okrun odesk.oke`
 mcpp build -p xdesk-app     # the compositor (Linux)
 mtest run --set full        # tests/unit
 tools/xdesk_release.sh      # the release archive from a dist build
