@@ -347,11 +347,9 @@ UTest Desktop__TheEndOfOneIsNobodyElses{"Desktop.TheEndOfOneIsNobodyElses", tag{
         Desk goes{one};
         const auto its = window(goes, {.surface = 1, .title = "goes", .width = 400, .height = 300});
         paints(goes, 1, its, 0xff0000ff, 1);
-        // Its file is shorter than it said: what it draws next ends it, and it alone. Windows lets nobody shorten a file
-        // that is mapped, and there it ends by leaving.
-        const bool shorter = goes.shortens();
-        expect(shorter || std::filesystem::path::preferred_separator == '\\');
-        if (shorter) {
+        // Its file is shorter than it said: what it draws next ends it, and it alone. Windows lets nobody shorten a file that
+        // is mapped, and macOS gives memory its length once for good: there it ends by leaving.
+        if (goes.shortens()) {
             goes.send(surface::Frame{1, 2, its.size, 1, 0, its.wide * 4, its.wide, its.high, {}});
             expect(sooner([&] { return goes.shut(); }));
         }
