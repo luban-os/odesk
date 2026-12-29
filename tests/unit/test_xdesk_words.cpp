@@ -13,7 +13,8 @@ namespace fs = std::filesystem;
 
 UTest XdeskWords__EveryWordTheDesktopShowsHasItsChineseAndTheCataloguesCheckClean{"XdeskWords.EveryWordTheDesktopShowsHasItsChineseAndTheCataloguesCheckClean", tag{"desktop"}, tag{"luban"}, tag{"area:luban"}, clause{"XDESK-WORDS"}, [] {
     xdesk::words::register_words();
-    expect(static_cast<bool>(luban::i18n::check("xdesk").empty())) << luban::i18n::check("xdesk").front();
+    const auto lacks = luban::i18n::check("xdesk");
+    expect(lacks.empty()) << (lacks.empty() ? "" : lacks.front());
     // Every literal the desktop gives luban::i18n::tr or trf, in its Chinese table.
     std::set<std::string, std::less<>> zh;
     for (const auto& e : luban::i18n::catalogue("xdesk", "zh")) zh.emplace(e.key);
@@ -35,7 +36,7 @@ UTest XdeskWords__EveryWordTheDesktopShowsHasItsChineseAndTheCataloguesCheckClea
             if (!zh.contains(key)) missing.push_back(std::format("{}: {}", e.path().filename().string(), key));
         }
     }
-    expect(static_cast<bool>(missing.empty())) << missing.size() << " without Chinese, the first: " << missing.front();
+    expect(static_cast<bool>(missing.empty())) << missing.size() << " without Chinese, the first: " << (missing.empty() ? "" : missing.front());
     // The language: Chinese read as Chinese, English as itself.
     luban::i18n::set_language("zh-CN");
     expect(static_cast<bool>(xdesk::words::chinese()));

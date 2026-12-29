@@ -87,7 +87,7 @@ UTest XdeskConfig__ThePersonsStateAndKeysAreKeptAndABrokenOneIsSaid{"XdeskConfig
     config::State st{.rules = {{"foot", {.floating = true, .workspace = 2, .rect = std::array{10, 20, 640, 480}}}}};
     expect(fatal(static_cast<bool>(config::write_state(env, st))));
     s = config::read_state(env);
-    expect(fatal(static_cast<bool>(s))) << s.error();
+    expect(fatal(static_cast<bool>(s))) << (s ? "" : s.error());
     expect(eq(*s, st));
     // The workspaces' arrangements of before (WuXian keeps its own): seen, not read.
     std::ofstream(config::state_file(env)) << R"({"arrangements": ["stack"], "last": "stack", "hinted": true})";
@@ -96,7 +96,7 @@ UTest XdeskConfig__ThePersonsStateAndKeysAreKeptAndABrokenOneIsSaid{"XdeskConfig
     expect(static_cast<bool>(s->old_arrangements));
     expect(static_cast<bool>(s->hinted));
     const auto aside = config::keep_aside(config::state_file(env));
-    expect(fatal(static_cast<bool>(aside))) << aside.error();
+    expect(fatal(static_cast<bool>(aside))) << (aside ? "" : aside.error());
     expect(static_cast<bool>(fs::exists(*aside)));
     expect(static_cast<bool>(aside->filename().string().starts_with("state.json.before-")));
     // wuxian.json beside it: nothing there is no text; written, read back as it was.
@@ -116,7 +116,7 @@ UTest XdeskConfig__ThePersonsStateAndKeysAreKeptAndABrokenOneIsSaid{"XdeskConfig
     // keys.json: an action's chords, one or many.
     std::ofstream(config::keys_file(env)) << R"({"terminal": ["Super+Return", "Ctrl+Alt+t"], "close": "Super+w"})";
     auto k = config::read_keys(env);
-    expect(fatal(static_cast<bool>(k))) << k.error();
+    expect(fatal(static_cast<bool>(k))) << (k ? "" : k.error());
     expect(eq((*k)["terminal"], (std::vector<std::string>{"Super+Return", "Ctrl+Alt+t"})));
     expect(eq((*k)["close"], (std::vector<std::string>{"Super+w"})));
     // The JSON itself: escapes and numbers round-trip.
@@ -137,7 +137,7 @@ UTest XdeskConfig__APagesSettingsGoBackToTheProfilesAndCanBePutBack{"XdeskConfig
     expect(fatal(static_cast<bool>(config::set_value("theme", env, "theme", "accent", "#ff0000"))));
     expect(fatal(static_cast<bool>(config::set_value("xdesk", env, "theme", "accent", "#ff0000"))));
     const auto removed = config::unset_values("xdesk", env, {{"desktop", "inner_gap"}, {"theme", "accent"}, {"desktop", "nothing"}});
-    expect(fatal(static_cast<bool>(removed))) << removed.error();
+    expect(fatal(static_cast<bool>(removed))) << (removed ? "" : removed.error());
     expect(eq(*removed, (std::vector<config::Setting>{{"desktop", "inner_gap", "12"}, {"theme", "accent", "#ff0000"}})));
     const auto now = config::load("xdesk", env);
     expect(eq(now.get("desktop", "terminal"), "foot")) << "another key of the page stays";

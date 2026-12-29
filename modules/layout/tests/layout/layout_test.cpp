@@ -518,7 +518,7 @@ UTest XdeskLayout__ACollapsedWorkspaceIsItsLabelAndAFreeWindowItsTitleBar{"Xdesk
     const auto st = l.state(match_);
     expect(static_cast<bool>(std::ranges::find(st.workspaces, 2, &wx::Workspace::id)->collapsed));
     const auto read = wx::parse(wx::format(st));
-    expect(fatal(static_cast<bool>(read))) << read.error();
+    expect(fatal(static_cast<bool>(read))) << (read ? "" : read.error());
     Layout b({.inner_gap = 4, .outer_gap = 0, .title = 26});
     b.restore(*read);
     for (const layout::Id id : {1u, 2u, 3u}) b.add(id, {600, 400}, false, match_(id));
@@ -789,10 +789,11 @@ UTest XdeskLayout__TheStateReadBackPutsEachWindowWhereItWasAsItComes{"XdeskLayou
     a.set_view(View::workspace);
     const auto before = a.arrange(kOutput);
     const auto st = a.state(match_);
-    expect(static_cast<bool>(wx::validate(st).empty())) << wx::validate(st).front();
+    const auto problems = wx::validate(st);
+    expect(problems.empty()) << (problems.empty() ? "" : problems.front());
     const auto text = wx::format(st);
     const auto read = wx::parse(text);
-    expect(fatal(static_cast<bool>(read))) << read.error();
+    expect(fatal(static_cast<bool>(read))) << (read ? "" : read.error());
     Layout b({.inner_gap = 4, .outer_gap = 0});
     b.restore(*read);
     expect(eq(b.workspaces(), (std::vector<int>{1, 2})));

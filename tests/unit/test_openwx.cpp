@@ -79,16 +79,16 @@ UTest Openwx__TheStateReadsBackAsItWasWrittenItsLayoutUntouched{"Openwx.TheState
     s.layouts[2] = R"({"columns": [[0, 1], [2]], "widths": [0.5, 0]})";
     s.windows = {{.app_id = "foot", .title = "build\tlog", .in = 2, .flags = {"floating", "made-up"}},
                  {.app_id = "org.kde.falkon", .free = wx::Rect{1800, 200, 1200, 800}, .z = 4, .flags = {"collapsed"}}};
-    expect(static_cast<bool>(wx::validate(s).empty())) << wx::validate(s).front();
+    expect(wx::validate(s).empty()) << (wx::validate(s).empty() ? "" : wx::validate(s).front());
     const auto text = wx::format(s);
     auto back = wx::parse(text);
-    expect(fatal(static_cast<bool>(back))) << back.error() << "\n" << text;
+    expect(fatal(static_cast<bool>(back))) << (back ? "" : back.error()) << "\n" << text;
     expect(eq(*back, s)) << text;
     expect(eq(back->layouts.at(2), s.layouts.at(2))) << "the implementation's layout, as it was written";
     // What another writer adds is read past; what is left out takes its default.
     auto other = wx::parse(R"({"wuxian": 1, "later": {"x": [1, 2]}, "workspaces": [{"id": 1, "extra": true}],
                                "windows": [{"match": {"app_id": "aé😀"}, "in": 1}]})");
-    expect(fatal(static_cast<bool>(other))) << other.error();
+    expect(fatal(static_cast<bool>(other))) << (other ? "" : other.error());
     expect(eq(other->workspaces.front().rule, wx::Rule::tile));
     expect(eq(other->workspaces.front().color, wx::color_for(1)));
     expect(eq(other->windows.front().app_id, "aé\U0001F600"));
