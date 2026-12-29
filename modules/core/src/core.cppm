@@ -77,6 +77,15 @@ struct Facts {
         bool                        stays { false };          // until somebody has dealt with it; others go by themselves
         bool operator==(const LookAt&) const = default;
     };
+    // One beside the person who has a pointer and a keyboard of their own here (`Desktop::act`).
+    struct Participant {
+        std::string   who;                            // as openas writes one
+        double        x { 0 }, y { 0 };               // their pointer, upon the screen
+        WindowId      window { 0 };                   // it is upon; 0: none
+        std::string   does;                           // now: "point", "press", "drag", "turn", "key", "write"; empty: nothing
+        std::uint64_t acts { 0 };                     // steps they have done
+        bool operator==(const Participant&) const = default;
+    };
     std::uint64_t          version { 0 };             // another whenever anything here is
     std::string            view;                      // "workspace" or "wuxian"
     layout::Camera         camera;
@@ -88,6 +97,7 @@ struct Facts {
     std::uint64_t          log { 0 };                 // the last that was put on record (`Desktop::logged`)
     std::uint64_t          remarks { 0 };             // another whenever somebody remarked something, or a remark was settled
     std::vector<LookAt>    look_at;
+    std::vector<Participant> participants;
     std::vector<Workspace> workspaces;
     std::vector<Window>    windows;
     std::vector<Program>   programs;
@@ -135,6 +145,31 @@ struct Said {
     std::size_t   choice { 0 };                       // of its choices; of no and yes, 1 is yes
     bool operator==(const Said&) const = default;
 };
+// What an agent does as by a hand: with a pointer and a keyboard of its own, in one window. Several do at once, each in
+// their own window, and none of them moves the person's pointer or writes where the person does. One is carried out whole,
+// at the pace of a hand; upon the same program, one after another. The person is waited for and never waits: what they are
+// at work in is not touched, and what is done there ends where they come to it.
+struct Act {
+    struct Point { double x { 0 }, y { 0 }; };        // logical pixels of what the window draws, or of the screen
+    struct Press { std::uint32_t button { 0 }; int times { 1 }; };
+    struct Drag  { double x { 0 }, y { 0 }; std::uint32_t button { 0 }; };    // held from where the pointer is to there
+    struct Turn  { double right { 0 }, down { 0 }; }; // of a wheel, by its steps
+    struct Key   { std::uint32_t symbol { 0 }, modifiers { 0 }; };            // struck with these held
+    struct Write { std::string text; };               // where the program wants text
+    using Step = std::variant<Point, Press, Drag, Turn, Key, Write>;
+    std::string       who;                            // as openas writes one
+    WindowId          window { 0 };                   // 0: the one that is seen where the first step points
+    std::vector<Step> steps;
+};
+// How far one came. Not whole: why; `person`, where it is for the person at the desktop, and in how long to ask again.
+struct Acted {
+    std::uint64_t        number { 0 };
+    std::size_t          steps { 0 };
+    std::string          why;                         // empty: it was done
+    bool                 person { false };
+    std::chrono::duration<double> again { 0 };
+    WindowId             window { 0 };
+};
 // Its words, in the language of the person.
 struct Phrases {
     std::string stops { "Stop agents" }, goes_on { "Let agents go on" };
@@ -151,6 +186,7 @@ public:
         Writes          writes;                       // none: small Latin letters
         Style           style;
         Phrases         phrases;
+        std::chrono::nanoseconds pace { 16'000'000 }; // between two moments of an agent's hand (`act`)
     };
     // Upon a display that is asked for, where the system beneath has windows, and otherwise upon the first it has to be taken.
     static std::expected<std::unique_ptr<Desktop>, std::string> upon(const osal::Raise& display, Options options);
@@ -190,7 +226,8 @@ public:
         std::vector<std::uint32_t> pixels;
         std::int32_t               width { 0 }, height { 0 };
     };
-    Picture picture(std::optional<layout::Rect> of = std::nullopt);
+    // `window`: of this one alone, and what lies upon it; nothing of others that are before it.
+    Picture picture(std::optional<layout::Rect> of = std::nullopt, WindowId window = 0);
 
     // What can be asked of it; false where there is no such window, or it would change nothing.
     bool focus(WindowId window);
@@ -234,6 +271,12 @@ public:
         double        x { 0 }, y { 0 };               // in it, logical pixels; of the screen where it is no window
     };
     Pointed           pointed() const;
+
+    // Carried out as `turn` is called; its number. What came of each, since it was last asked: `turn` ends when there is
+    // something. Whoever said no more is let go: their pointer leaves, and so all do while the person has them stopped.
+    std::uint64_t      act(Act does);
+    std::vector<Acted> acted();
+    void               leaves(std::string_view who);
 
     // A person's hand upon it, by a program: a check, or one that uses the desktop as a person does. Logical pixels.
     void points(double x, double y);
