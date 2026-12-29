@@ -44,6 +44,13 @@ struct Cable {
         }
         woken();
     }
+    void tell(std::vector<display::Message> messages) {
+        {
+            const std::lock_guard held{mutex};
+            told.append_range(std::move(messages));
+        }
+        woken();
+    }
     void plug(std::uint32_t number) {
         {
             const std::lock_guard held{mutex};
@@ -324,6 +331,44 @@ UTest Screens__TheyLieWhereThePersonPutThem{"Screens.TheyLieWhereThePersonPutThe
     desk.cable.plug(right);
     expect(sooner([&] { return d.facts().screens.size() == 2; }) && d.facts().screens[0].number == right && d.facts().screens[1].at == Rect{-200, -800, 1280, 800}) << d.facts().screens[1].at.x;
     expect(!d.put_screen(9999, odesk::layout::Point{0, 0}));
+}};
+
+// Upon screens of the machine's own each mouse is a pointer: two hands at once, in two windows; what is written goes to one.
+UTest Screens__EachMouseIsAPointer{"Screens.EachMouseIsAPointer", tag{"screens"}, [] {
+    Desk       desk;
+    Program    one{*desk.desktop, "one", kRed}, two{*desk.desktop, "two", kGreen};
+    auto&      d = *desk.desktop;
+    expect(d.place(one.facts().id, {100, 100, 400, 326}) && d.place(two.facts().id, {600, 100, 400, 326}) && two.lies({600, 100, 400, 326}));
+    constexpr std::uint32_t kFirst = 900, kSecond = 901;
+    const auto says = [&](std::uint32_t mouse, std::vector<input::Event> events) {
+        input::Report report{.device = mouse, .when = static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count())};
+        for (const auto& each : events) report.events.push_back(each.packed());
+        desk.cable.tell({report});
+    };
+    for (const auto mouse : {kFirst, kSecond}) desk.cable.tell({provider::There{mouse, {.kind = openhal::Kind::Input, .id = std::format("mouse-{}", mouse), .name = {}, .vendor = {}, .traits = {}}}, input::Capabilities{.device = mouse, .kinds = input::kind::pointer}});
+    // Both begin in the middle of the first screen, at 640, 400.
+    says(kFirst, {{ev::rel, ev::rel_x, -400}, {ev::rel, ev::rel_y, -100}});
+    says(kSecond, {{ev::rel, ev::rel_x, 400 + 160}, {ev::rel, ev::rel_y, 0}});
+    // Held in the one while the other presses in the other window, twice.
+    says(kFirst, {{ev::key, ev::left, 1}});
+    says(kSecond, {{ev::key, ev::left, 1}}), says(kSecond, {{ev::key, ev::left, 0}});
+    expect(sooner([&] { return one.presses == 1 && two.presses == 1; })) << one.presses.load() << " " << two.presses.load();
+    says(kFirst, {{ev::rel, ev::rel_x, 30}, {ev::rel, ev::rel_y, 30}});
+    says(kSecond, {{ev::key, ev::left, 1}}), says(kSecond, {{ev::key, ev::left, 0}}), says(kFirst, {{ev::key, ev::left, 0}});
+    expect(sooner([&] { return two.presses == 2; }) && one.presses == 1);
+    expect(d.pointed().typed_to == two.facts().id && d.facts().participants.empty()) << "the one pressed upon last is typed to, and where a person points is no fact";
+    // The second is drawn, where it is: its tip at 800, 300 of the second window, white within a dark edge.
+    const auto white = [&](std::uint32_t screen, double x, double y) { return sooner([&] { return desk.colour(screen, x, y) == 0xffffffff; }); };
+    expect(white(desk.left(), 800 + 3, 300 + 8)) << std::format("{:x}", desk.colour(desk.left(), 803, 308));
+    // It carries a window over to the other screen while the first one rests.
+    says(kSecond, {{ev::rel, ev::rel_x, 0}, {ev::rel, ev::rel_y, -188}}), says(kSecond, {{ev::key, ev::left, 1}});
+    says(kSecond, {{ev::rel, ev::rel_x, 300}, {ev::rel, ev::rel_y, 0}}), says(kSecond, {{ev::rel, ev::rel_x, 600}, {ev::rel, ev::rel_y, 0}}), says(kSecond, {{ev::key, ev::left, 0}});
+    expect(sooner([&] { return two.facts().screen == desk.right(); })) << two.facts().at.x;
+    expect(sooner([&] { return desk.colour(desk.left(), 803, 308) != 0xffffffff; })) << "and leaves nothing behind";
+    // Pulled out, its arrow is gone.
+    expect(white(desk.right(), 420 + 3, 112 + 8));
+    desk.cable.tell({provider::Gone{kSecond, "unplugged"}});
+    expect(sooner([&] { return desk.colour(desk.right(), 423, 120) != 0xffffffff; }));
 }};
 
 UTest Screens__ThePlaneGoesOnFromOneToTheNext{"Screens.ThePlaneGoesOnFromOneToTheNext", tag{"screens"}, [] {

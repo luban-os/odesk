@@ -214,6 +214,8 @@ struct Desktop::State {
 
     // ── who works here ──
     Participant                             person;                        // the one who sits at it
+    std::map<std::uint32_t, std::unique_ptr<Participant>> mice;            // their other pointers, by the device: they write by one keyboard
+    std::uint32_t                           mouse { 0 };                   // the device of the first
     std::map<std::string, std::unique_ptr<Participant>, std::less<>> others;    // agents, by name; one that left is kept, and not seen
     struct Doing {                                                         // an act of one of them
         std::uint64_t           number { 0 };
@@ -320,9 +322,15 @@ struct Desktop::State {
     static void tell(Program& to, Message message, std::vector<Held> handles = {}) { to.out.emplace_back(std::move(message), std::move(handles)); }
     void each(auto&& does_with) {
         does_with(person);
+        for (auto& [device, one] : mice) does_with(*one);
         for (auto& [who, one] : others) does_with(*one);
     }
-    bool persons(const Participant* by) const { return !by || by == &person; }
+    static bool persons(const Participant* by) { return !by || by->who.empty(); }
+    // Whether the person holds a window, by whichever pointer, or the plane it is upon.
+    bool holds_it(WindowId window) const {
+        const auto has = [&](const Participant& by) { return by.hand && (by.hand->window == window || by.hand->window == 0); };
+        return has(person) || std::ranges::any_of(mice, [&](const auto& each) { return has(*each.second); });
+    }
 
     // ── sizes ────────────────────────────────────────────────────────
 
@@ -474,7 +482,7 @@ struct Desktop::State {
             if (!persons(p.used)) type_to(*p.used, {p.number, o.display});
             if (before) type_to(person, {p.number, o.display});
         }
-        looks_beneath(person);
+        look_beneath();
     }
 
     // Whether the person is typed to in what a program opens. Not in what an agent's act opened, but for a dialog of the very
@@ -500,7 +508,7 @@ struct Desktop::State {
         const Upon   before = s->of && s->window == 0 ? Upon{p.number, s->of} : Upon{};
         damage(*s->on, s->around);
         if (s->window) {
-            if (person.hand && person.hand->window == s->window) person.hand.reset();
+            each([&](Participant& by) { if (by.hand && by.hand->window == s->window) by.hand.reset(); });
             plane.remove(s->window);
         }
         each([&](Participant& by) {
@@ -513,7 +521,7 @@ struct Desktop::State {
             if (one->typed_to == it) type_to(*one, before);
         if (person.typed_to == it) person.typed_to = {}, before ? type_to(person, before) : follow_focus();
         lay();
-        looks_beneath(person);
+        look_beneath();
     }
 
     void take(Program& p, const Frame& f, Handles) {
@@ -560,7 +568,7 @@ struct Desktop::State {
         } else if (set.width && set.height)
             s->logical_width = static_cast<std::uint32_t>(set.width / scale), s->logical_height = static_cast<std::uint32_t>(set.height / scale);
         lay();
-        looks_beneath(person);
+        look_beneath();
     }
     void away(Shape& s, bool put_away) {
         if (((s.flags & dis::put_away) != 0) == put_away) return;
@@ -753,7 +761,7 @@ struct Desktop::State {
     }
     // A window put elsewhere waits where it is drawn, for who draws its way there; one that is new, unseen.
     void waits(const Shape& s, const layout::Rect& to) {
-        if (!draws_ways || s.place == to || (person.hand && (person.hand->window == s.window || person.hand->window == 0))) return;
+        if (!draws_ways || s.place == to || holds_it(s.window)) return;
         const bool first = s.place.width <= 0;
         const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds{62'500};
         if (const auto it = std::ranges::find(waiting, s.window, [](const Waits& w) { return w.at.window; }); it != waiting.end()) return void(it->version = version + 1);
@@ -845,6 +853,15 @@ struct Desktop::State {
     }
     void on(const Gone& g) {
         devices.erase(g.number), known.erase(g.number), typed_screens.erase(g.number);
+        if (mouse == g.number) mouse = 0;
+        if (const auto at = mice.find(g.number); at != mice.end()) {
+            auto& by = *at->second;
+            for (const auto button : by.buttons)
+                if (auto* const p = program(by.over.program)) report(*p, {{ev::key, button, 0}}, now());
+            leave(by, now()), damage(*by.on, arrow_at(by));
+            mice.erase(at);
+            return arranged();
+        }
         const auto it = std::ranges::find(screens, g.number, [](const auto& each) { return each->number; });
         if (it == screens.end()) return;
         if (screens.size() == 1) return void(ended = true);
@@ -896,8 +913,18 @@ struct Desktop::State {
         if (kinds & input::kind::keyboard)
             for (const auto& e : events)
                 if (e.type == ev::key && !(e.code >= 0x100 && e.code < 0x160)) typed(e.code, e.value, report.when);
-        if (kinds & (input::kind::pointer | input::kind::pen)) pointed(person, device->second.display, events, report.when);
+        if (kinds & (input::kind::pointer | input::kind::pen)) pointed(pointer_of(report.device), device->second.display, events, report.when);
         if (kinds & input::kind::touch) touched(device->second, events, report.when);
+    }
+    // Each mouse is a pointer. (Where the desktop is itself a window, the system beneath has made one of them all.)
+    Participant& pointer_of(std::uint32_t device) {
+        if (hosted || mouse == 0 || mouse == device) return mouse = device, person;
+        auto& one = mice[device];
+        if (!one) {
+            one = std::make_unique<Participant>();
+            one->on = person.on, one->x = person.x, one->y = person.y;
+        }
+        return *one;
     }
     // Where the desktop is itself a window: it is typed to, or it is not, and then nothing upon it is.
     void on(const openhal::display::State& s) {
@@ -998,7 +1025,7 @@ struct Desktop::State {
         plane.focus(id);
         arranged();
     }
-    void arranged() { follow_focus(), lay(), damage_all(), ++version, looks_beneath(person); }
+    void arranged() { follow_focus(), lay(), damage_all(), ++version, look_beneath(); }
 
     void typed(std::uint16_t code, std::int32_t value, std::uint64_t when) {
         const auto [symbol, mods] = person.keyboard.strikes(code, value);
@@ -1017,6 +1044,7 @@ struct Desktop::State {
         if (s.typing.wanted && value && writes >= U' ' && writes != 0x7f) tell(p, Text{s.display, true, keys::utf8(writes), 0, 0});
     }
     void type_to(Participant& by, Upon to) {
+        if (persons(&by) && &by != &person) return type_to(person, to);
         const bool own = &by == &person;
         if (own && !awake) to = {};
         auto* const p = program(to.program);
@@ -1050,6 +1078,7 @@ struct Desktop::State {
     }
     // Somebody uses a program: it pastes what they copied. Where the person comes, an agent goes.
     void uses(Program& p, Participant& by, std::uint64_t keeps = 0) {
+        if (persons(&by) && &by != &person) return uses(p, person, keeps);
         if (&by == &person) {
             p.persons_until = std::max(p.persons_until, now() + keeps);
             if (p.at_work) cuts(p);
@@ -1199,23 +1228,28 @@ struct Desktop::State {
         const auto [x, y] = place_of(by, s);
         return {{ev::abs, ev::abs_x, axis_of(x - s.at.x, s.at.width)}, {ev::abs, ev::abs_y, axis_of(y - s.at.y, s.at.height)}};
     }
-    // What lies beneath a pointer that did not move may be another.
-    void looks_beneath(Participant& by) { moves(by, by.x, by.y, now()); }
+    // What lies beneath the person's pointers may be another, where they did not move.
+    void look_beneath() {
+        each([&](Participant& by) { if (persons(&by)) moves(by, by.x, by.y, now()); });
+    }
     // `by_hand`: it was moved; else what lies beneath it may be another, and only that is told.
     void moves(Participant& by, std::int32_t to_x, std::int32_t to_y, std::uint64_t when, bool by_hand = false) {
         by.pointing = by.pointing || by_hand;
         if (screens.empty() || !by.pointing) return;
+        const bool drawn = &by != &person && persons(&by);
+        if (drawn) damage(*by.on, arrow_at(by));
         // Past the edge it is upon the screen beside, where there is one.
         if (screens.size() > 1 && !has(by.on->whole(), to_x, to_y))
             if (auto* const next = screen_at(by.on->among(to_x, to_y)); next && next != by.on) std::tie(to_x, to_y) = next->of(*by.on, to_x, to_y), by.on = next;
         by.x = std::clamp(to_x, 0, by.on->width - 1), by.y = std::clamp(to_y, 0, by.on->height - 1);
+        if (drawn) damage(*by.on, arrow_at(by));
         if (by.hand) return carries(by, when);
         Upon to = by.pressed_on;
         if (!to)
             if (const auto [p, s] = beneath(by); s && within(by, *s) && !p->at_work) to = {p->number, s->display};
         enters(by, to, when);
         tells_place(by, when);
-        if (!hosted) below->say(Point{by.on->number, static_cast<std::uint32_t>(by.x), static_cast<std::uint32_t>(by.y)});
+        if (!hosted && &by == &person) below->say(Point{by.on->number, static_cast<std::uint32_t>(by.x), static_cast<std::uint32_t>(by.y)});
     }
     // A pointer comes to lie upon another surface, or upon none; whoever's was in that program is told to have left it.
     void enters(Participant& by, Upon to, std::uint64_t when) {
@@ -1244,7 +1278,7 @@ struct Desktop::State {
             else if (e.type == ev::abs && e.code == ev::abs_x) to_x = pixel_of(e.value, by.on->width);
             else if (e.type == ev::abs && e.code == ev::abs_y) to_y = pixel_of(e.value, by.on->height);
         }
-        const auto* const holder = shape(by.typed_to);
+        const auto* const holder = &by == &person ? shape(by.typed_to) : nullptr;
         if (holder && holder->holds) {                                     // it stays where it is, and its motion is told alone
             if (to_x) right += *to_x - std::exchange(by.held_x, *to_x);
             if (to_y) down += *to_y - std::exchange(by.held_y, *to_y);
@@ -1547,8 +1581,8 @@ struct Desktop::State {
     }
     // For how long a program is the person's yet: they pressed or wrote in it, or hold something there. Nanoseconds.
     std::uint64_t at_work_for(const Program& p) const {
-        const bool holds = (!person.buttons.empty() && person.over.program == p.number) || (!person.held.empty() && person.typed_to.program == p.number) || fingers_on.program == p.number
-                           || (person.hand && std::ranges::contains(p.shapes, person.hand->window, &Shape::window));
+        const auto presses_in = [&](const Participant& by) { return (!by.buttons.empty() && by.over.program == p.number) || (by.hand && std::ranges::contains(p.shapes, by.hand->window, &Shape::window)); };
+        const bool holds = presses_in(person) || std::ranges::any_of(mice, [&](const auto& each) { return presses_in(*each.second); }) || (!person.held.empty() && person.typed_to.program == p.number) || fingers_on.program == p.number;
         const auto when = now();
         return std::max(holds ? kPresses : 0, p.persons_until > when ? p.persons_until - when : 0);
     }
@@ -1565,7 +1599,7 @@ struct Desktop::State {
         by.buttons.clear(), by.held.clear(), by.pressed_on = {}, by.does = {}, by.since = now();
         if (acted.size() > 4096) acted.pop_front();
         acted.push_back({.number = one.number, .steps = one.step, .why = how.why, .person = how.person, .again = std::chrono::nanoseconds{how.again}, .window = one.act.window});
-        looks_beneath(person);                                             // it may be theirs again
+        look_beneath();                                             // it may be theirs again
         ++version;
         ring(true);
     }
@@ -1617,7 +1651,7 @@ struct Desktop::State {
             if (!s->seen) return Ends{"that window is not seen now: it is worked in where it is shown"};
             if (const auto left = at_work_for(*p)) return Ends{"the person is at work in that window", true, left};
             one.begun = true, one.placed = !p->used || p->used == &by, p->at_work = &by, by.pointing = true;
-            looks_beneath(person);                                         // the program has one pointer
+            look_beneath();                                         // the program has one pointer
         }
         while (one.next <= now()) {
             if (one.moments.empty()) {
@@ -1755,6 +1789,41 @@ struct Desktop::State {
         if (known.height == 0) known = options.writes ? options.writes(text, high, colour) : small_letters(text, high, colour);
         return known;
     }
+    // The arrow of a pointer that the system beneath does not draw: its tip in the top left corner, white within a dark edge.
+    static constexpr double kArrowWide = 15, kArrowHigh = 23;
+    Written arrow_;
+    double  arrow_of { 0 };
+    static Rect arrow_at(const Participant& by) {
+        const auto scale = by.on->scale();
+        return {by.x, by.y, static_cast<std::int32_t>(std::ceil(kArrowWide * scale)), static_cast<std::int32_t>(std::ceil(kArrowHigh * scale))};
+    }
+    const Written& arrow(double scale) {
+        if (arrow_of == scale) return arrow_;
+        constexpr std::array<layout::Point, 7> kEdge{{{1, 1}, {1, 18}, {5, 14.2}, {7.8, 20.6}, {10.4, 19.5}, {7.6, 13.2}, {13, 13.2}}};
+        const auto wide = static_cast<std::int32_t>(std::ceil(kArrowWide * scale)), high = static_cast<std::int32_t>(std::ceil(kArrowHigh * scale));
+        arrow_of = scale, arrow_ = {.pixels = std::vector<std::uint32_t>(static_cast<std::size_t>(wide) * static_cast<std::size_t>(high)), .width = wide, .height = high};
+        constexpr int kParts = 4;                                          // of a pixel, each way
+        for (std::int32_t row = 0; row < high; ++row)
+            for (std::int32_t column = 0; column < wide; ++column) {
+                int within = 0, beside = 0;
+                for (int part = 0; part < kParts * kParts; ++part) {
+                    const layout::Point at{(column + (part % kParts + 0.5) / kParts) / scale, (row + (part / kParts + 0.5) / kParts) / scale};
+                    bool   in = false;
+                    double near = 9;
+                    for (std::size_t n = 0; n < kEdge.size(); ++n) {
+                        const auto from = kEdge[n], to = kEdge[(n + 1) % kEdge.size()];
+                        if ((from.y > at.y) != (to.y > at.y) && at.x < (to.x - from.x) * (at.y - from.y) / (to.y - from.y) + from.x) in = !in;
+                        const auto along = std::clamp(((at.x - from.x) * (to.x - from.x) + (at.y - from.y) * (to.y - from.y)) / (std::pow(to.x - from.x, 2) + std::pow(to.y - from.y, 2)), 0.0, 1.0);
+                        near = std::min(near, std::hypot(at.x - from.x - along * (to.x - from.x), at.y - from.y - along * (to.y - from.y)));
+                    }
+                    in ? ++within : near < 1 ? ++beside : 0;
+                }
+                const auto of = [&](int parts) { return static_cast<std::uint32_t>(parts * 255 / (kParts * kParts)); };
+                const auto light = of(within), all = of(within + beside);
+                arrow_.pixels[static_cast<std::size_t>(row * wide + column)] = all << 24 | light << 16 | light << 8 | light;
+            }
+        return arrow_;
+    }
     // The cross at the end of a title: two strokes, as wide as a thin letter's.
     const Written& close_mark(std::int32_t side) {
         if (cross.width == side && cross_in == options.style.close) return cross;
@@ -1801,7 +1870,8 @@ struct Desktop::State {
                 for (auto& piece : all | std::views::drop(begins)) moves_piece(piece, *s, on);
         }
         if (alone) return all;
-        if (const auto& hand = person.hand; hand && hand->session) shows_drop(all, *hand, on);
+        shows_drop(all, person, on);
+        for (const auto& [device, one] : mice) shows_drop(all, *one, on);
         for (const auto* const panel : panels(on))
             all.push_back({.at = rect_of(*panel), .pixels = picture::Pixels{panel->pixels.data(), static_cast<std::uint32_t>(panel->at.width), panel->at.width, panel->at.height}, .opaque = false});
         return all;
@@ -1814,10 +1884,12 @@ struct Desktop::State {
         piece.rows = nullptr, piece.pixels = picture::Pixels{s.pixels.data(), static_cast<std::uint32_t>(s.across), s.across, s.down, nullptr};
     }
     // Where what the person holds goes when they let it go.
-    void shows_drop(std::vector<picture::Piece>& all, const Hand& hand, const Screen& on) {
-        const auto at = person.on->among(person.x, person.y);
+    void shows_drop(std::vector<picture::Piece>& all, const Participant& by, const Screen& on) {
+        if (!by.hand || !by.hand->session) return;
+        const auto& hand = *by.hand;
+        const auto  at = by.on->among(by.x, by.y);
         const auto box = [&](const layout::Rect& r) { all.push_back({.at = on.upon(r), .colour = kDrop, .opaque = false}); };
-        if (person.on != hand.on && plane.view() == layout::View::workspace) return box({at.x - (hand.x - hand.from.x), at.y - (hand.y - hand.from.y), hand.from.width, hand.from.height});
+        if (by.on != hand.on && plane.view() == layout::View::workspace) return box({at.x - (hand.x - hand.from.x), at.y - (hand.y - hand.from.y), hand.from.width, hand.from.height});
         upon(*hand.on, [&](layout::Point from) {
             const auto preview = plane.preview(*hand.session, plane.drop_at(*hand.session, at.x - from.x, at.y - from.y));
             for (const auto& r : {preview.box, preview.half, preview.target, preview.line})
@@ -1865,7 +1937,12 @@ struct Desktop::State {
             into = {.number = ++owned, .memory = *std::move(memory), .width = on.width, .stale = {on.whole()}};
             below->say(provider::Memory{into.number, into.memory->bytes().size()}, std::span(&into.memory->file(), 1));
         }
-        const auto all = pieces(on);
+        auto all = pieces(on);
+        for (const auto& [device, one] : mice)
+            if (one->pointing && one->on == &on) {
+                const auto& drawn = arrow(on.scale());
+                all.push_back({.at = arrow_at(*one), .pixels = picture::Pixels{drawn.pixels.data(), static_cast<std::uint32_t>(drawn.width), drawn.width, drawn.height}, .opaque = false});
+            }
         for (const auto& r : into.stale) picture::draw(all, reinterpret_cast<std::uint32_t*>(into.memory->bytes().data()), on.width, r, &on.together);
         Frame f{.display = on.number, .number = next.number, .memory = into.number, .stride = stride, .width = static_cast<std::uint32_t>(on.width), .height = static_cast<std::uint32_t>(on.height)};
         f.changed = packed(into.stale);
@@ -2218,7 +2295,7 @@ Facts Desktop::facts() const {
                 out.windows.push_back({.id = s.window, .run = number, .title = s.title, .workspace = state.plane.workspace_of(s.window).value_or(0), .screen = s.shown ? s.on->number : 0, .at = s.place,
                                        .width = s.logical_width, .height = s.logical_height, .shown = s.shown, .focused = state.plane.focused() == s.window,
                                        .floating = state.plane.floating(s.window), .maximized = state.plane.maximized(s.window), .fullscreen = state.plane.fullscreen(s.window),
-                                       .put_away = (s.flags & dis::put_away) != 0, .held = state.person.hand && (state.person.hand->window == s.window || state.person.hand->window == 0), .frames = s.frames, .surfaces = state.surfaces_of(*p, s)});
+                                       .put_away = (s.flags & dis::put_away) != 0, .held = state.holds_it(s.window), .frames = s.frames, .surfaces = state.surfaces_of(*p, s)});
     }
     std::ranges::sort(out.windows, {}, &Facts::Window::id);
     return out;
@@ -2369,7 +2446,7 @@ void Desktop::trusted(Trusted says) {
     if (stops)
         for (auto& [who, one] : state_->others) state_->lets_go_of(*one, "the person has stopped the agents");
     state_->tells_again();
-    state_->looks_beneath(state_->person);
+    state_->look_beneath();
     state_->ring();
 }
 std::vector<Said> Desktop::said() {
