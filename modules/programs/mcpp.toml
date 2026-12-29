@@ -1,0 +1,26 @@
+# odesk.programs — what can be started upon the desktop, found on this system: a person's applications (omui.app), and programs in a
+# folder that show themselves by opensal. A package of its own: the desktop's core and its agents know no kind of program.
+[package]
+namespace   = "odesk"
+name        = "programs"
+version     = "0.1.0"
+description = "What can be started upon the desktop: a person's applications, installed and gone back to, and the programs of a folder"
+license     = "Apache-2.0"
+
+[targets.programs]
+kind = "lib"
+
+[build]
+sources = ["src/*.cppm", "src/*.cpp"]
+
+[dependencies]
+odesk.agent  = { path = "../agent" }  # `Programs`, which this is one of
+omui.app     = { git = "https://github.com/meng-engine/omui", rev = "f7dc38ff07165741783f1c3343ff3af6f0612670" }
+mcpplibs.os  = "0.4.27"
+
+[test]
+programs = "directory"
+
+[dev-dependencies]
+mlibs.crypto   = { git = "https://github.com/meng-engine/mlibs", rev = "310af8699dda4c65c93207699ee51333f5077f23" }  # a publisher's key
+mcpplibs.mtest = "0.11.7"

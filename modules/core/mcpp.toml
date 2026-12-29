@@ -1,0 +1,39 @@
+# odesk.core: the desktop without a face -- several programs upon one plane, whose windows are where, who is typed to and
+# what each of them is told; and the plain picture of it all, for when nothing else draws one.
+#
+#   odesk.core      `Desktop`: a `Stage` of osal's for every program (its windows' rules are osal.server's), the plane's
+#                   rules (xdesk.layout), the input of one display, the facts of the desktop with their version
+#   odesk.picture   the plain picture: rectangles and pictures put together, only where something changed
+#
+# It imports no toolkit and no system's window library; what draws a finer picture is another program.
+[package]
+namespace   = "odesk"
+name        = "core"
+version     = "0.1.0"
+description = "A desktop's core: several programs upon one plane, their windows, focus and input, and a plain picture of it"
+license     = "Apache-2.0"
+
+[targets.core]
+kind = "lib"
+
+[build]
+sources = ["src/*.cppm", "src/*.cpp"]
+
+[dependencies]
+xdesk.xdesk-layout = { path = "../layout" }
+openwx.openwx    = { path = "../openwx" }
+osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "e4b10aaee173f34094cdded5b02b879be756f9f6" }
+osal.letters     = { git = "https://github.com/luban-os/osal.git", rev = "e4b10aaee173f34094cdded5b02b879be756f9f6" }
+openlifa.opensal = "0.8.1"
+openlifa.openhal = "0.7.0"
+mcpplibs.openkal = ">=0.27.1, <0.28.0"
+openhal.link     = { git = "https://github.com/luban-os/ohal.git", rev = "6fcd6271e9f01c89707b04a9262df8fdba08cfae" }
+
+[test]
+programs = "directory"
+
+[dev-dependencies]
+osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "e4b10aaee173f34094cdded5b02b879be756f9f6" }
+osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "e4b10aaee173f34094cdded5b02b879be756f9f6" }
+openlifa.opensal-conformance = "0.8.1"
+mcpplibs.mtest   = "0.11.7"

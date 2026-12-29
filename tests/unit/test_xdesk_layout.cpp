@@ -2,7 +2,6 @@
 // stacked workspaces on one WuXian, free windows, the workspace view and the
 // WuXian view, dragging on a frozen arrangement, the state -- and the spring
 // that moves them. openwx's conformance cases run against it.
-import luban.testkit;
 import std;
 import openwx;
 import openwx.conformance;
@@ -11,7 +10,6 @@ import xdesk.layout;
 import mcpplibs.mtest;
 
 using namespace mcpplibs::mtest;
-namespace cap = luban::testkit::cap;
 namespace layout = xdesk::layout;
 namespace wx = openwx;
 using layout::Direction;
@@ -81,6 +79,23 @@ UTest XdeskLayout__ColumnsShareTheOutputUntilTooNarrowThenScrollWithTheFocus{"Xd
     // Closing the focused one gives the focus to the column now in its place.
     l.remove(4);
     expect(eq(l.focused(), 2u));
+}};
+
+UTest XdeskLayout__OnAnOutputNarrowerThanAColumnOneWindowIsAllOfIt{"XdeskLayout.OnAnOutputNarrowerThanAColumnOneWindowIsAllOfIt", tag{"desktop"}, clause{"XDESK-LAYOUT"}, clause{"XDESK-TILE-SIZES"}, [] {
+    // A telephone held upright: a window at a time, the others past its edges, and no sliver of a neighbour within them.
+    constexpr layout::Size upright{411, 878};
+    Layout l({.rule = Rule::tile, .inner_gap = 8, .outer_gap = 8});
+    for (const layout::Id id : {1u, 2u, 3u}) l.add(id, {720, 480});
+    for (const layout::Id id : {3u, 1u, 2u}) {
+        l.focus(id);
+        const auto ps = l.arrange(upright);
+        expect(eq(of(ps, id).rect, (Rect{8, 8, 395, 862})));
+        for (const auto& other : ps)
+            if (other.id != id) expect(other.rect.x >= 411 - 8 || other.rect.x + other.rect.width <= 8) << other.id << " beside " << id;
+    }
+    // Turned on its side it has room for a column of the usual least width.
+    const auto ps = l.arrange({914, 375});
+    expect(ge(of(ps, 2).rect.width, 480.0));
 }};
 
 UTest XdeskLayout__ColumnsGivenWidthsFillTheOutputInProportionAndScrollPastIt{"XdeskLayout.ColumnsGivenWidthsFillTheOutputInProportionAndScrollPastIt", tag{"desktop"}, tag{"luban"}, tag{"area:luban"}, clause{"XDESK-LAYOUT"}, clause{"XDESK-TILE-SIZES"}, [] {
@@ -503,7 +518,7 @@ UTest XdeskLayout__ACollapsedWorkspaceIsItsLabelAndAFreeWindowItsTitleBar{"Xdesk
     const auto st = l.state(match_);
     expect(static_cast<bool>(std::ranges::find(st.workspaces, 2, &wx::Workspace::id)->collapsed));
     const auto read = wx::parse(wx::format(st));
-    expect(fatal(static_cast<bool>(read))) << read.error();
+    expect(fatal(static_cast<bool>(read))) << (read ? "" : read.error());
     Layout b({.inner_gap = 4, .outer_gap = 0, .title = 26});
     b.restore(*read);
     for (const layout::Id id : {1u, 2u, 3u}) b.add(id, {600, 400}, false, match_(id));
@@ -538,9 +553,14 @@ UTest XdeskLayout__AnItemOfWhichNothingShowsIsCoveredAndTheOneOverItsCentreCarri
     // A hundred windows, as many as a desktop has: well within a frame's time.
     std::vector<Rect> many;
     for (int k = 0; k < 100; ++k) many.push_back({double(k * 7 % 900), double(k * 13 % 500), 300, 200});
-    const auto t0 = std::chrono::steady_clock::now();
-    (void)layout::covered(many, screen);
-    expect(lt(std::chrono::steady_clock::now() - t0, std::chrono::milliseconds(20)));
+    // (Of ten, the shortest: the others are the machine's doing.)
+    auto shortest = std::chrono::steady_clock::duration::max();
+    for (int k = 0; k < 10; ++k) {
+        const auto t0 = std::chrono::steady_clock::now();
+        (void)layout::covered(many, screen);
+        shortest = std::min(shortest, std::chrono::steady_clock::now() - t0);
+    }
+    expect(lt(shortest, std::chrono::milliseconds(20)));
 }};
 
 // A frame's damage in a few rectangles (design 2026-10-21 §5.6a): the
@@ -769,10 +789,11 @@ UTest XdeskLayout__TheStateReadBackPutsEachWindowWhereItWasAsItComes{"XdeskLayou
     a.set_view(View::workspace);
     const auto before = a.arrange(kOutput);
     const auto st = a.state(match_);
-    expect(static_cast<bool>(wx::validate(st).empty())) << wx::validate(st).front();
+    const auto problems = wx::validate(st);
+    expect(problems.empty()) << (problems.empty() ? "" : problems.front());
     const auto text = wx::format(st);
     const auto read = wx::parse(text);
-    expect(fatal(static_cast<bool>(read))) << read.error();
+    expect(fatal(static_cast<bool>(read))) << (read ? "" : read.error());
     Layout b({.inner_gap = 4, .outer_gap = 0});
     b.restore(*read);
     expect(eq(b.workspaces(), (std::vector<int>{1, 2})));

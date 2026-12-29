@@ -150,7 +150,7 @@ UTest Tray__AHostSeesTheIconAndItsMenuAndWhatIsChosenComesBack{"Tray.AHostSeesTh
         });
         tk::set_env("DBUS_SESSION_BUS_ADDRESS", bus.address);
         auto icon = tray::Icon::create("luban-os", "Luban OS");
-        expect(fatal(static_cast<bool>(icon))) << icon.error();
+        expect(fatal(static_cast<bool>(icon))) << (icon ? "" : icon.error());
         expect(eq((*icon)->backend(), "status-notifier"));
         // Registered with its first picture and menu, not before: a host reads
         // the menu as the icon registers.
@@ -175,12 +175,12 @@ UTest Tray__AHostSeesTheIconAndItsMenuAndWhatIsChosenComesBack{"Tray.AHostSeesTh
         std::this_thread::sleep_for(std::chrono::milliseconds(300));   // the update reaches its thread
         auto tip = viewer.call({.type = dbus::Type::Call, .path = "/StatusNotifierItem", .interface = "org.freedesktop.DBus.Properties",
                                 .member = "Get", .destination = item, .body = {V::str("org.kde.StatusNotifierItem"), V::str("ToolTip")}});
-        expect(fatal(static_cast<bool>(tip))) << tip.error();
+        expect(fatal(static_cast<bool>(tip))) << (tip ? "" : tip.error());
         expect(eq(tip->body[0].items()[0].items()[2].text(), "Luban OS"));
         expect(eq(tip->body[0].items()[0].items()[3].text(), "2 systems running"));
         auto pixmap = viewer.call({.type = dbus::Type::Call, .path = "/StatusNotifierItem", .interface = "org.freedesktop.DBus.Properties",
                                    .member = "Get", .destination = item, .body = {V::str("org.kde.StatusNotifierItem"), V::str("IconPixmap")}});
-        expect(fatal(static_cast<bool>(pixmap))) << pixmap.error();
+        expect(fatal(static_cast<bool>(pixmap))) << (pixmap ? "" : pixmap.error());
         expect(fatal(eq(pixmap->body[0].items()[0].items().size(), 1u)));
         expect(eq(pixmap->body[0].items()[0].items()[0].items()[0].integer(), 22));
         // GLib's own reading of it -- the one GNOME's AppIndicator extension makes
@@ -217,7 +217,7 @@ UTest Tray__AHostSeesTheIconAndItsMenuAndWhatIsChosenComesBack{"Tray.AHostSeesTh
         }
         auto layout = viewer.call({.type = dbus::Type::Call, .path = "/MenuBar", .interface = "com.canonical.dbusmenu", .member = "GetLayout",
                                    .destination = item, .body = {V::i32(0), V::i32(-1), V::array("s", {})}});
-        expect(fatal(static_cast<bool>(layout))) << layout.error();
+        expect(fatal(static_cast<bool>(layout))) << (layout ? "" : layout.error());
         const auto& root = layout->body[1];
         const auto& top = root.items()[2].items();
         expect(fatal(eq(top.size(), 3u)));

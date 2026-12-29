@@ -1,0 +1,19 @@
+# odesk.client: a desktop that runs, asked from another program. Apart from the core, so that a command line and an
+# interface take none of what is behind a desktop.
+[package]
+namespace   = "odesk"
+name        = "client"
+version     = "0.1.0"
+description = "A desktop that runs, asked from another program: a command line, an MCP client's server, the desktop's interface"
+license     = "Apache-2.0"
+
+[targets.client]
+kind = "lib"
+
+[build]
+sources = ["src/*.cppm", "src/*.cpp", "src/catalog/*.cppm"]
+
+[dependencies]
+"meng.agent" = { git = "https://github.com/meng-engine/magent", rev = "5036c424dd30ae927a42c4a5bf92555ff18d51f3", features = ["host"] }
+meng.agent.control = { git = "https://github.com/meng-engine/magent", rev = "5036c424dd30ae927a42c4a5bf92555ff18d51f3" }
+openlifa.openas = "0.2.8"

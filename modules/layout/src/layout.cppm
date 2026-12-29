@@ -1,4 +1,4 @@
-// xdesk.layout: where windows go -- pure logic, no drawing and no Wayland,
+// xdesk.layout: where windows go -- pure logic, no drawing and no window system,
 // so any compositor can use it and a test can check every arrangement.
 //
 // The desktop is one WuXian (openwx, design 2026-10-20 WuXian §3): an
@@ -83,7 +83,8 @@ struct Options {
     double inner_gap { 4 };
     double outer_gap { 0 };
     // Tiled columns share the output equally until each would be narrower
-    // than this; then each is this wide and the strip scrolls (§7.3).
+    // than this; then each is this wide and the strip scrolls (§7.3). On an
+    // output narrower still (a telephone held upright) each is all of it.
     double min_column_width { 480 };
     Flow flow { Flow::horizontal };
     int max_workspaces { 9 };   // what Super+1..9 reaches

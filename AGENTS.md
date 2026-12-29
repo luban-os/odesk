@@ -1,11 +1,11 @@
 # AGENTS.md
 
-`luban-os/xdesk` is Luban OS's desktop (README.md). Design: xlings'
+`luban-os/odesk` is Luban OS's desktop (README.md); its compositor upon wlroots, `apps/xdesk`, keeps its name until it goes. Design: xlings'
 `.agents/docs/2026-12-12-luban-repos-and-desktop-design.md` and
 `2026-12-11-ecosystem-unified-design.md` (supplement three).
 
-- **Dependencies**: the standard library, mcpp-index's libraries, base (by git and branch until it is
-  released); never xlings or Luban (`tools/lint.sh`, layers). A system's session takes the desktop
+- **Dependencies**: the standard library, mcpp-index's libraries, base, openhal, opensal, osal, magent and mrender (by git and commit
+  until they are released); never xlings or Luban (`tools/lint.sh`, layers). A system's session takes the desktop
   from the index (`luban:xdesk`), not by linking.
 - **C headers** only in a package's native binding (`modules/*/src/native`) and in the window's sources
   (`modules/window/src`); no preprocessor branch elsewhere.

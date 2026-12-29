@@ -1,0 +1,48 @@
+# odesk-shell: the desktop's interface, a program like any other: it draws beneath the windows and above them with omui, and
+# what stands there is plugins'. It knows the desktop by its conversation alone (odesk.client).
+[package]
+namespace   = "odesk"
+name        = "shell"
+version     = "0.1.0"
+description = "A desktop's interface: two layers of plugins' views, the windows on their way, nothing a person sees that an agent cannot ask"
+license     = "Apache-2.0"
+
+[targets.odesk-shell]
+kind = "bin"
+main = "src/main.cpp"
+
+[build]
+sources = ["src/*.cppm", "src/*.cpp"]
+
+[dependencies]
+odesk.client      = { path = "../../modules/client" }
+"meng.agent"      = { git = "https://github.com/meng-engine/magent", rev = "5036c424dd30ae927a42c4a5bf92555ff18d51f3" }
+meng.agent.control = { git = "https://github.com/meng-engine/magent", rev = "5036c424dd30ae927a42c4a5bf92555ff18d51f3" }
+workbench.view    = { git = "https://github.com/meng-engine/workbench", rev = "fc9aec6820ef41a3b5e5fa3d0a11741ded3703fd" }  # and `workbench`, which it is upon
+omui.core         = { git = "https://github.com/meng-engine/omui", rev = "f7dc38ff07165741783f1c3343ff3af6f0612670", default-features = false, features = ["view"] }
+omui.ui.base      = { git = "https://github.com/meng-engine/omui", rev = "f7dc38ff07165741783f1c3343ff3af6f0612670", features = ["palette"] }  # and what finds a catalog's operations
+omui.theme        = { git = "https://github.com/meng-engine/omui", rev = "f7dc38ff07165741783f1c3343ff3af6f0612670" }
+omui.host.desktop = { git = "https://github.com/meng-engine/omui", rev = "f7dc38ff07165741783f1c3343ff3af6f0612670" }
+omui.host.opensal = { git = "https://github.com/meng-engine/omui", rev = "f7dc38ff07165741783f1c3343ff3af6f0612670" }
+sunrisepeak.hanim = { git = "https://github.com/Sunrisepeak/hanim", rev = "7d895027d57565bc255b413ab77b14afbf451f89", default-features = false }
+mlibs.text.harfbuzz = { git = "https://github.com/meng-engine/mlibs", rev = "310af8699dda4c65c93207699ee51333f5077f23" }
+"mlibs.i18n"      = { git = "https://github.com/meng-engine/mlibs", rev = "310af8699dda4c65c93207699ee51333f5077f23" }
+mlibs.i18n.cldr   = { git = "https://github.com/meng-engine/mlibs", rev = "310af8699dda4c65c93207699ee51333f5077f23" }
+mcpplibs.mrender  = { git = "https://github.com/meng-engine/mrender", rev = "2e169bbeda4995b2b7680088f01aaaa7053c6617" }  # the marks it draws itself
+mlibs.layout      = { git = "https://github.com/meng-engine/mlibs", rev = "310af8699dda4c65c93207699ee51333f5077f23" }
+mlibs.utils       = { git = "https://github.com/meng-engine/mlibs", rev = "310af8699dda4c65c93207699ee51333f5077f23" }
+openlifa.openas   = "0.2.8"
+mcpplibs.os       = "0.4.27"
+mcpplibs.cmdline  = "0.7.0"
+
+[test]
+programs = "directory"
+
+[dev-dependencies]
+odesk.core         = { path = "../../modules/core" }  # the desktop its program is shown by, in tests/program
+odesk.agent        = { path = "../../modules/agent" }
+osal.headless      = { git = "https://github.com/luban-os/osal.git", rev = "e4b10aaee173f34094cdded5b02b879be756f9f6" }
+nlohmann.json      = "3.12.0"
+mcpplibs.mtest     = "0.11.7"
+omui.host.headless = { git = "https://github.com/meng-engine/omui", rev = "f7dc38ff07165741783f1c3343ff3af6f0612670" }
+workbench.cts      = { git = "https://github.com/meng-engine/workbench", rev = "fc9aec6820ef41a3b5e5fa3d0a11741ded3703fd" }

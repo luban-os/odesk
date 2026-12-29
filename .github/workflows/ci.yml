@@ -5,7 +5,7 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-  # xdesk is built against the commit of base's main its manifests name (D84).
+  # odesk is built against the commit of base's main its manifests name (D84).
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -65,7 +65,11 @@ jobs:
       # Every package: the window and cursor-make have no test that builds them.
       - name: Build the desktop
         if: runner.os == 'Linux'
-        run: mcpp build --workspace
+        run: |
+          # Two builds: odesk's letters leave HarfBuzz's FreeType out, which xdesk's compositor draws with, and one
+          # build has one HarfBuzz.
+          mcpp build --workspace --exclude odesk.letters --exclude odesk.program --exclude odesk.shell
+          mcpp build -p odesk.program -p odesk.shell
 
       # Every case (mtest's set `full`), as one group per job: a job's gate judges the ledgers whose
       # hosts it is (requirements on Linux, windows.txt on Windows) and notes the others.
@@ -74,6 +78,11 @@ jobs:
           mtest run --set full --group "$GITHUB_RUN_ID-$RUNNER_OS-$RUNNER_ARCH" \
             --report-json target/mtest/report.json --md target/mtest/report.md
 
+      # The desktop's own packages keep their tests beside them: the core upon a display in the test's own process, held
+      # to opensal's checks; the agent's operations; the letters; the interface without a screen.
+      - name: Test the desktop's packages
+        run: mcpp test -p odesk.core -p odesk.agent -p odesk.letters -p odesk.programs -p odesk.shell
+
       - name: Gate (failures and requirements)
         run: mtest gate --set full --group "$GITHUB_RUN_ID-$RUNNER_OS-$RUNNER_ARCH"
 
@@ -81,3 +90,47 @@ jobs:
         if: always()
         run: |
           [ -f target/mtest/report.md ] && cat target/mtest/report.md >> "$GITHUB_STEP_SUMMARY" || true
+
+  # The desktop and its interface as ok images, one file of each for every system: built and tested for both processors.
+  # They need no graphics library of a system's, so arm64 is tested here.
+  images:
+    name: images ${{ matrix.arch }}
+    needs: lint
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, os: ubuntu-24.04 }
+          - { arch: aarch64, os: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install xlings
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.sh | bash
+          echo "$HOME/.xlings/subos/current/bin" >> "$GITHUB_PATH"
+
+      - name: Install the build tools (.xlings.json)
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if xlings install -y; then break; fi
+            [ "$attempt" = 5 ] && { echo "::error::the tools of .xlings.json could not be installed"; exit 1; }
+            sleep 60
+          done
+          mcpp --version
+          okrun --version
+
+      - name: Build the images
+        run: |
+          mcpp build -p odesk.program -p odesk.shell --target ${{ matrix.arch }}-openkal --profile release
+          mkdir -p images
+          find target/${{ matrix.arch }}-openkal -path '*/bin/*.oke' -exec cp {} images/ \;
+          ls -l images
+
+      - name: Test the desktop's packages as images
+        run: mcpp test -p odesk.core -p odesk.agent -p odesk.letters -p odesk.programs -p odesk.shell --target ${{ matrix.arch }}-openkal
+
+      - uses: actions/upload-artifact@v4
+        with: { name: "images-${{ matrix.arch }}", path: images/, retention-days: 7 }
