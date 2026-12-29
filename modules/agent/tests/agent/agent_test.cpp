@@ -759,7 +759,7 @@ UTest Agent__AQuestionIsSaidSoThatOneCanDecide{"Agent.AQuestionIsSaidSoThatOneCa
     const auto install = odesk::agent::question_of(asked("desktop.install", openas::Effect::reversible, R"({"op":"desktop.install","file":"holiday.bundle"})", "en"), notes, "en");
     expect(install.what == "Install the application notes 0.2.0" && install.why.contains("Signed by 3ee2a8a7283cb2fd\n") && install.why.contains("holiday.bundle")) << install.what << install.why;
     // What is asked of the interface is said by its parts, not by files.
-    const auto bar = asked("desktop.request", openas::Effect::reversible, R"({"op":"desktop.request","says":{"op":"plugin.edit","files":{"bar/ui/bar.view.xdef.ts":"…","bar/bar.app.xdef.ts":"…","find/ui/find.view.xdef.ts":"…"},"why":"the time at the left"}})", "en");
+    const auto bar = asked("desktop.request", openas::Effect::reversible, R"({"op":"desktop.request","says":{"op":"plugin.edit","files":{"bar/ui/bar.ts":"…","bar/bar.app.xdef.ts":"…","find/ui/find.ts":"…"},"why":"the time at the left"}})", "en");
     expect(bar.what == "Change the desktop's interface: bar, find" && bar.why.contains("the time at the left")) << bar.what << bar.why;
     expect(asked("desktop.request", openas::Effect::reversible, R"({"op":"desktop.request","says":{"op":"plugin.history.revert","to":"shipped"}})", "zh").what == "把桌面换回 shipped 时的样子");
     // Every operation that a person may be asked about has words in every language there are.

@@ -6,7 +6,7 @@ export default defineApp({
   name: "find",
   summary: "One field for windows, programs and everything the desktop can do",
   version: "0.1.0",
-  places: { desk: { find: [{ id: "find", view: "ui/find.view.xdef.ts" }] } },
+  places: { desk: { find: [{ id: "find", view: "ui/find.ts" }] } },
   messages: {
     en: {
       label: "Find",

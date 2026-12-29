@@ -183,20 +183,20 @@ UTest Shell__TheDesktopIsChangedAsItRuns{"Shell.TheDesktopIsChangedAsItRuns", ta
     const auto all = [](const auto& answered) { return answered.records | std::views::join | std::ranges::to<std::string>(); };
     // The text a person reads in the bar is another at once, and what they had open stays open.
     table.does("interface.open", Value{}.set("view", std::string("watch")));
-    const auto edited = asks(R"({"op":"plugin.edit","path":"bar/ui/bar.view.xdef.ts","find":"{ expr: \"time.text\" }","put":"{ expr: \"format('at {}', time.text)\" }"})");
+    const auto edited = asks(R"x({"op":"plugin.edit","path":"bar/ui/bar.ts","find":"time.text","put":"fmt(\"at {}\", time.text)"})x");
     expect(edited.exit_code == 0 && table.over.text("bar.time") == "at 10:00") << table.over.text("bar.time") << all(edited);
     // What would not be shown is refused and says why; nothing is another.
-    const auto refused = asks(R"({"op":"plugin.edit","path":"bar/ui/bar.view.xdef.ts","find":"time.text","put":"hour.text"})");
+    const auto refused = asks(R"({"op":"plugin.edit","path":"bar/ui/bar.ts","find":"time.text","put":"hour.text"})");
     expect(refused.exit_code != 0 && all(refused).contains("hour") && table.over.text("bar.time") == "at 10:00") << all(refused);
     expect(table.interface.troubles().empty()) << "and the person is not troubled with it";
     // A plugin nobody shipped stands where it says, and goes with its undo.
-    const auto made = asks(R"({"op":"plugin.edit","files":{"corner/corner.app.xdef.ts":"import { defineApp } from \"omui/define\";\nexport default defineApp({ name: \"corner\", version: \"0.1.0\", places: { desk: { notices: [{ id: \"corner\", view: \"ui/corner.view.xdef.ts\" }] } }, effects: [\"read\"] });\n","corner/ui/corner.view.xdef.ts":"import { defineView } from \"openmui/define\";\nexport default defineView({ omui: \"0.1\", view: { name: \"corner\", signals: { state: { type: \"map\", provided: true } }, root: { type: \"text\", id: \"corner.words\", props: { text: { expr: \"state.front.title\" } } } } });\n"}})");
+    const auto made = asks(R"({"op":"plugin.edit","files":{"corner/corner.app.xdef.ts":"import { defineApp } from \"omui/define\";\nexport default defineApp({ name: \"corner\", version: \"0.1.0\", places: { desk: { notices: [{ id: \"corner\", view: \"ui/corner.ts\" }] } }, effects: [\"read\"] });\n","corner/ui/corner.ts":"import { given, text, view } from \"openmui\";\nexport default view(\"corner\", text({ id: \"corner.words\", text: given(\"state\", {}).front.title }));\n"}})");
     expect(made.exit_code == 0 && table.over.text("corner.words") == "A letter") << all(made);
     expect(asks(R"({"op":"undo"})").exit_code == 0 && table.over.bounds("corner.words").width == 0) << "it is gone";
     // On a branch the bar and the workspaces are others; back on the first, the desktop is asked to stand as it did there.
     table.interface.told(facts(20, window(1, "A letter", "[0,36,400,300]", true)));
     expect(asks(R"({"op":"plugin.history.branch","name":"trial"})").exit_code == 0 && asks(R"({"op":"plugin.history.switch","to":"trial"})").exit_code == 0);
-    expect(asks(R"({"op":"plugin.edit","path":"bar/ui/bar.view.xdef.ts","find":"at {}","put":"now {}"})").exit_code == 0 && table.over.text("bar.time") == "now 10:00") << table.over.text("bar.time");
+    expect(asks(R"({"op":"plugin.edit","path":"bar/ui/bar.ts","find":"at {}","put":"now {}"})").exit_code == 0 && table.over.text("bar.time") == "now 10:00") << table.over.text("bar.time");
     auto moved = facts(21, window(1, "A letter", "[0,36,400,300]", true));
     auto windows = *moved.all.get("windows")->list();
     windows[0].set("workspace", 2);
@@ -356,8 +356,8 @@ UTest Shell__OneThatIsWrongIsOneAlone{"Shell.OneThatIsWrongIsOneAlone", tag{"she
     std::filesystem::copy(plugins(), folder, std::filesystem::copy_options::recursive);
     std::filesystem::create_directories(folder / "wrong" / "ui");
     std::ofstream{folder / "wrong" / "wrong.app.xdef.ts"} << R"(import { defineApp } from "omui/define";
-export default defineApp({ name: "wrong", summary: "Its view does not read", version: "0.1.0", places: { desk: { views: [{ id: "wrong", view: "ui/wrong.view.xdef.ts" }] } }, effects: ["read"] });)";
-    std::ofstream{folder / "wrong" / "ui" / "wrong.view.xdef.ts"} << "export default 1 +;";
+export default defineApp({ name: "wrong", summary: "Its view does not read", version: "0.1.0", places: { desk: { views: [{ id: "wrong", view: "ui/wrong.ts" }] } }, effects: ["read"] });)";
+    std::ofstream{folder / "wrong" / "ui" / "wrong.ts"} << "export default 1 +;";
     Table table{{folder}};
     expect(!table.interface.troubles().empty() && std::ranges::all_of(table.interface.troubles(), [](const auto& what) { return what.contains("wrong"); })) << (table.interface.troubles().empty() ? "" : table.interface.troubles().back());
     expect(table.over.text("bar.time") == "10:00") << "the others stand";

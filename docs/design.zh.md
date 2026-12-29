@@ -58,7 +58,7 @@ Agent 只有一种，不同的是得到的授权。桌面有两个位置：**own
 
 ## 界面由插件组成，运行中就能改
 
-界面有几个位置（`desk/bar`、`desk/ground`、`desk/find`、`desk/views`、`desk/notices`、`desk/heads`），插件用 TypeScript 写成数据形式的视图放进去。视图按名字得到事实与操作。每个插件都是一个有自己说明的应用（`<名字>.app.xdef.ts`，[omui 的 `app@1`](https://github.com/meng-engine/omui/blob/main/docs/applications.md)），它的位置是桌面的（`places.desk`）。插件的机制、检查，以及 Agent 的动作怎样显示，来自 [workbench](https://github.com/meng-engine/workbench)，Meng Studio 用的是同一个。
+界面有几个位置（`desk/bar`、`desk/ground`、`desk/find`、`desk/views`、`desk/notices`、`desk/heads`），插件把用 omui 的 TypeScript 构造函数写成的视图放进去，载入时求值一次。视图按名字得到事实与操作。每个插件都是一个有自己说明的应用（`<名字>.app.xdef.ts`，[omui 的 `app@1`](https://github.com/meng-engine/omui/blob/main/docs/applications.md)），它的位置是桌面的（`places.desk`）。插件的机制、检查，以及 Agent 的动作怎样显示，来自 [workbench](https://github.com/meng-engine/workbench)，Meng Studio 用的是同一个。
 
 - 每个插件的每个文件都能由 Agent 读与改（不带 `window` 的 `desktop.request`：主体 `plugin`）。改动立即换上，打开着的保持原样；显示不出来的被拒绝，什么也不变。
 - 自带的界面不会被覆盖：每个人自己的一份另外保存，带着历史；没改过的跟随自带的，一个操作就回到自带的样子。界面一分钟内结束三次，就按自带的样子启动。

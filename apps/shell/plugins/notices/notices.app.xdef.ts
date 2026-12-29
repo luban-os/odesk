@@ -6,7 +6,7 @@ export default defineApp({
   name: "notices",
   summary: "Short notices at the foot of the screen",
   version: "0.1.0",
-  places: { desk: { notices: [{ id: "notices", view: "ui/notices.view.xdef.ts" }] } },
+  places: { desk: { notices: [{ id: "notices", view: "ui/notices.ts" }] } },
   messages: { en: { title: "Notices", show: "Go there", close: "Put away", asks: "{$name} asks you to look" }, "zh-Hans": { title: "通知", show: "去看", close: "收起", asks: "{$name} 请你看" } },
   effects: ["read"],
 });

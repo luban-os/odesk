@@ -68,7 +68,7 @@ Everything of the interface is a plugin's file. Ask the interface (desktop.reque
 
 ```json
 {"op":"desktop.request","says":{"op":"plugin.sources"}}
-{"op":"desktop.request","says":{"op":"props","subject":"plugin","at":"ground/ui/ground.view.xdef.ts"}}
+{"op":"desktop.request","says":{"op":"props","subject":"plugin","at":"ground/ui/ground.ts"}}
 ```
 
 **work-in-a-window** — Use a program that has no operations of its own, while the person and other agents work beside

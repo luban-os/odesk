@@ -6,7 +6,7 @@ export default defineApp({
   name: "bar",
   summary: "The strip over the desktop: workspaces, what is in front, who works here, the time",
   version: "0.1.0",
-  places: { desk: { bar: [{ id: "bar", view: "ui/bar.view.xdef.ts" }] } },
+  places: { desk: { bar: [{ id: "bar", view: "ui/bar.ts" }] } },
   messages: {
     en: {
       workspace: "Workspace {$number}, {$windows} windows",
