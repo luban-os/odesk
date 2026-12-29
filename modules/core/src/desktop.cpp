@@ -1372,6 +1372,8 @@ Desktop::~Desktop() {
             thread = std::move(one->second->serves);
         }
     }
+    // Whoever rings is let go before the bell is.
+    state_->below.reset();
 }
 
 std::uint64_t Desktop::admit(std::shared_ptr<osal::link::End> program, Run run) {
