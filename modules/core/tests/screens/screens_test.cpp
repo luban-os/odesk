@@ -29,18 +29,32 @@ bool sooner(auto is_so) {
     return false;
 }
 
-// What is beneath, with a cable that can be pulled: a display is told to be gone, and to be there again.
+// What is beneath, with a cable that can be pulled: a display is told to be gone, and to be there again. And with one that
+// never comes to an end of a picture (`stops`), until it goes on.
 struct Cable {
     std::mutex                                    mutex;
     std::deque<display::Message>                  told;
     std::map<std::uint32_t, std::vector<display::Message>> kept;    // of each display, what says that it is there
     std::set<std::uint32_t>                       out;
+    std::uint32_t                                 stopped { 0 };
+    std::vector<display::Message>                 waits;   // what that one was to say of its pictures
     std::function<void()>                         woken;
 
     void pull(std::uint32_t number) {
         {
             const std::lock_guard held{mutex};
             out.insert(number), told.push_back(provider::Gone{number, "unplugged"});
+        }
+        woken();
+    }
+    void stops(std::uint32_t number) {
+        const std::lock_guard held{mutex};
+        stopped = number;
+    }
+    void goes_on() {
+        {
+            const std::lock_guard held{mutex};
+            stopped = 0, told.append_range(std::exchange(waits, {}));
         }
         woken();
     }
@@ -84,7 +98,12 @@ public:
         }
         auto message = beneath_->hear(handles);
         if (!message) return message;
-        const std::lock_guard held{cable_.mutex};
+        std::unique_lock held{cable_.mutex};
+        if (const auto* const shown = std::get_if<display::Shown>(&*message); shown && shown->display == cable_.stopped) {
+            cable_.waits.push_back(*std::move(message));
+            held.unlock();
+            return hear(handles);
+        }
         if (const auto* const there = std::get_if<provider::There>(&*message)) cable_.kept[there->number] = {*message};
         if (const auto* const is = std::get_if<display::Display>(&*message)) cable_.kept[is->display].push_back(*message);
         return message;
@@ -205,19 +224,25 @@ UTest Screens__EachHasItsOwnDensityAndPace{"Screens.EachHasItsOwnDensityAndPace"
     expect(sooner([&] { return two.density == 240 && two.refresh == 120'000 && one.density == 120 && one.refresh == 60'000; })) << two.density.load() << " " << two.refresh.load();
     expect(sooner([&] { return desk.colour(desk.left(), 300, 300) == kRed && desk.colour(desk.right(), 300, 200) == kGreen; }));
     expect(desk.colour(desk.left(), 1000, 300) != kGreen);
-    // Each is shown at its own pace; the slow one holds up nothing. The best of a few seconds: what else this machine does in
-    // one of them is not the desktop's, and what the desktop does wrong it does in each.
-    double at_one = 0, at_two = 0;
-    for (int second = 0; second < 6 && !(at_one > 57 && at_two > 114); ++second) {
-        const int  of_one = one.shown, of_two = two.shown;
-        const auto from = std::chrono::steady_clock::now();
-        std::this_thread::sleep_for(1s);
-        const auto seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
-        at_one = std::max(at_one, (one.shown - of_one) / seconds), at_two = std::max(at_two, (two.shown - of_two) / seconds);
-    }
+    // Each is shown at its own pace: the one that takes however long over a picture holds up nothing of the other's.
+    const auto alone = [&](std::uint32_t stopped, const Program& of_it, const Program& other) {
+        desk.cable.stops(stopped);
+        const int was = of_it.shown, from = other.shown;
+        expect(sooner([&] { return other.shown >= from + 60; })) << other.title << " " << other.shown - from;
+        expect(of_it.shown <= was + 1) << of_it.title << " " << of_it.shown - was;    // one may have been told already
+        desk.cable.goes_on();
+        expect(sooner([&] { return of_it.shown >= was + 10; })) << of_it.title << " goes on";
+    };
+    alone(desk.left(), one, two), alone(desk.right(), two, one);
+    // … and none sooner than its screen has a next picture. (How many there are is this machine's: `Cost`.)
+    const int  of_one = one.shown, of_two = two.shown;
+    const auto from = std::chrono::steady_clock::now();
+    std::this_thread::sleep_for(1s);
+    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
+    const double at_one = (one.shown - of_one) / seconds, at_two = (two.shown - of_two) / seconds;
     std::println("      {:.1f} and {:.1f} a second", at_one, at_two);
-    expect(at_one > 50 && at_one < 66) << at_one;
-    expect(at_two > 100 && at_two < 126) << at_two;
+    expect(at_one < 66) << at_one;
+    expect(at_two < 126) << at_two;
 }};
 
 UTest Screens__AHandCarriesAWindowOverTheEdge{"Screens.AHandCarriesAWindowOverTheEdge", tag{"screens"}, [] {
