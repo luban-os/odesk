@@ -260,6 +260,35 @@ UTest Shell__WhoWorksHereAndWhatTheyDid{"Shell.WhoWorksHereAndWhatTheyDid", tag{
     expect(table.desk.times(R"("on":false)") == 1) << table.desk.asked.back();
 }};
 
+// The pointer an agent has of its own is seen where it is, goes along with its window, and is gone when it is let go.
+UTest Shell__AnAgentsPointerIsWhereItWorks{"Shell.AnAgentsPointerIsWhereItWorks", tag{"shell"}, [] {
+    Table      table;
+    const auto points = [&](std::uint64_t version, std::string_view at, std::string_view participants) {
+        auto now = facts(version, window(1, "A letter", at, true));
+        now.all.set("participants", omui::parse_json(participants).value_or(Value{}));
+        table.interface.told(std::move(now));
+        table.over.settle(omui::seconds(0.3));
+    };
+    // What is drawn within some pixels of a place.
+    const auto drawn = [&](std::uint32_t x, std::uint32_t y) {
+        const auto& pixels = table.over.pixels();
+        int         some = 0;
+        for (auto row = y - 12; row < y + 12; ++row)
+            for (auto column = x - 12; column < x + 12; ++column) some += pixels.at(column, row).a > 60;
+        return some;
+    };
+    points(2, "[0,36,400,500]", "[]");
+    expect(drawn(200, 236) == 0);
+    points(3, "[0,36,400,500]", R"([{"who":"agent:ada","at":[200,236],"window":1,"does":"drag","steps":2}])");
+    expect(drawn(200, 236) > 20) << drawn(200, 236);
+    points(4, "[100,36,400,500]", R"([{"who":"agent:ada","at":[300,236],"window":1,"does":null,"steps":3}])");
+    table.over.settle(omui::seconds(1));
+    expect(drawn(300, 236) > 4 && drawn(200, 236) == 0) << drawn(300, 236) << " " << drawn(200, 236);
+    points(5, "[100,36,400,500]", "[]");
+    table.over.settle(omui::seconds(1));
+    expect(drawn(300, 236) == 0) << drawn(300, 236);
+}};
+
 UTest Shell__WhatAnAgentAsksThePersonToLookAt{"Shell.WhatAnAgentAsksThePersonToLookAt", tag{"shell"}, [] {
     Table      table;
     const auto asks = [&](std::uint64_t version, std::string_view look_at) {

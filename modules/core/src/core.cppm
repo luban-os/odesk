@@ -82,7 +82,7 @@ struct Facts {
         std::string   who;                            // as openas writes one
         double        x { 0 }, y { 0 };               // their pointer, upon the screen
         WindowId      window { 0 };                   // it is upon; 0: none
-        std::string   does;                           // now: "point", "press", "drag", "turn", "key", "write"; empty: nothing
+        std::string   does;                           // now: "point", "press", "drag", "scroll", "key", "text"; empty: nothing
         std::uint64_t acts { 0 };                     // steps they have done
         bool operator==(const Participant&) const = default;
     };
@@ -153,10 +153,10 @@ struct Act {
     struct Point { double x { 0 }, y { 0 }; };        // logical pixels of what the window draws, or of the screen
     struct Press { std::uint32_t button { 0 }; int times { 1 }; };
     struct Drag  { double x { 0 }, y { 0 }; std::uint32_t button { 0 }; };    // held from where the pointer is to there
-    struct Turn  { double right { 0 }, down { 0 }; }; // of a wheel, by its steps
+    struct Scroll { double right { 0 }, down { 0 }; };    // by the steps of a wheel
     struct Key   { std::uint32_t symbol { 0 }, modifiers { 0 }; };            // struck with these held
-    struct Write { std::string text; };               // where the program wants text
-    using Step = std::variant<Point, Press, Drag, Turn, Key, Write>;
+    struct Text  { std::string text; };               // where the program wants text
+    using Step = std::variant<Point, Press, Drag, Scroll, Key, Text>;
     std::string       who;                            // as openas writes one
     WindowId          window { 0 };                   // 0: the one that is seen where the first step points
     std::vector<Step> steps;
@@ -164,8 +164,8 @@ struct Act {
 // How far one came. Not whole: why; `person`, where it is for the person at the desktop, and in how long to ask again.
 struct Acted {
     std::uint64_t        number { 0 };
-    std::size_t          steps { 0 };
-    std::string          why;                         // empty: it was done
+    std::size_t          steps { 0 };                 // that were done
+    std::string          why;                         // empty: all were
     bool                 person { false };
     std::chrono::duration<double> again { 0 };
     WindowId             window { 0 };
@@ -272,11 +272,13 @@ public:
     };
     Pointed           pointed() const;
 
-    // Carried out as `turn` is called; its number. What came of each, since it was last asked: `turn` ends when there is
-    // something. Whoever said no more is let go: their pointer leaves, and so all do while the person has them stopped.
-    std::uint64_t      act(Act does);
-    std::vector<Acted> acted();
-    void               leaves(std::string_view who);
+    // Carried out as `turn` is called; its number. What came of one, said once, when it is over: `turn` ends when one is.
+    // Whoever is gone is let go: their pointer leaves; so all do while the person has them stopped.
+    std::uint64_t        act(Act does);
+    std::optional<Acted> acted(std::uint64_t number);
+    void                 leaves(std::string_view who);
+    // The window that is seen there, by the screen's logical pixels; 0: none is.
+    WindowId             window_at(double x, double y) const;
 
     // A person's hand upon it, by a program: a check, or one that uses the desktop as a person does. Logical pixels.
     void points(double x, double y);

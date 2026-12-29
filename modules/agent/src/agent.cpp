@@ -60,13 +60,16 @@ std::string json(const Facts& facts) {
     const auto        current = std::ranges::find(facts.workspaces, true, &Facts::Workspace::current);
     const auto        front = std::ranges::find(facts.windows, true, &Window::focused);
     const auto* const program = front == facts.windows.end() ? nullptr : program_of(facts, front->run);
-    return std::format(R"({{"version":{},"view":"{}","screen":[{},{}],"camera":[{},{},{}],"current":{},"front":{},"trusted":{},"dark":{},"stopped":{},"waiting":{},"log":{},"remarks":{},"look_at":{},"workspaces":{},"windows":{},"programs":{},"places":{}}})", facts.version, facts.view, number(facts.screen.width), number(facts.screen.height), number(facts.camera.at.x),
+    return std::format(R"({{"version":{},"view":"{}","screen":[{},{}],"camera":[{},{},{}],"current":{},"front":{},"trusted":{},"dark":{},"stopped":{},"waiting":{},"log":{},"remarks":{},"look_at":{},"participants":{},"workspaces":{},"windows":{},"programs":{},"places":{}}})", facts.version, facts.view, number(facts.screen.width), number(facts.screen.height), number(facts.camera.at.x),
                        number(facts.camera.at.y), number(facts.camera.zoom), current == facts.workspaces.end() ? 0 : current->id,
                        front == facts.windows.end() ? R"({"window":0,"title":"","program":""})"
                                                     : std::format(R"({{"window":{},"title":{},"content":"title","program":{}}})", front->id, json_text(front->title), json_text(program ? program->name : "")),
                        rect(facts.trusted), facts.dark, facts.stopped, facts.waiting, facts.log, facts.remarks,
                        listed(facts.look_at, [](const Facts::LookAt& l) {
                            return std::format(R"({{"number":{},"who":{},"why":{},"content":"reason","window":{},"at":{},"stays":{}}})", l.number, json_text(l.who), json_text(l.why), l.window, l.at ? rect(*l.at) : "null", l.stays);
+                       }),
+                       listed(facts.participants, [](const Facts::Participant& p) {
+                           return std::format(R"({{"who":{},"at":[{},{}],"window":{},"does":{},"steps":{}}})", json_text(p.who), number(p.x), number(p.y), p.window, p.does.empty() ? "null" : json_text(p.does), p.acts);
                        }),
                        listed(facts.workspaces, [](const Facts::Workspace& w) {
                            return std::format(R"({{"workspace":{},"name":{},"rule":"{}","windows":{},"at":{},"current":{}}})", w.id, json_text(w.name), w.rule, w.windows, rect(w.at), w.current);
@@ -95,6 +98,50 @@ std::string plain(std::string_view text) {
     for (char& c : out)
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
     return out;
+}
+
+// What a hand is to do (`does` of `desktop.input`), all of it read before any is done.
+std::expected<std::vector<Act::Step>, std::string> steps_of(const mlibs::json::Node& does) {
+    std::vector<Act::Step> steps;
+    const auto button_of = [](std::string_view name) { return name == "left" ? opensal::button::left : name == "right" ? opensal::button::right : name == "middle" ? opensal::button::middle : 0; };
+    for (std::size_t i = 0; i < does.size(); ++i) {
+        const auto one = does[i];
+        const auto two = [&](std::string_view name) { return one[name] ? numbers(one[name], 2) : std::nullopt; };
+        if (one["point"] || one["drag"]) {
+            const auto to = two(one["drag"] ? "drag" : "point");
+            if (!to) return std::unexpected(std::format("step {}: a place is [x, y]", i));
+            const auto button = button_of(one["button"].text().value_or("left"));
+            if (!button) return std::unexpected(std::format("step {}: a button is `left`, `right` or `middle`", i));
+            if (one["drag"]) steps.push_back(Act::Drag{(*to)[0], (*to)[1], button});
+            else steps.push_back(Act::Point{(*to)[0], (*to)[1]});
+        } else if (const auto name = one["press"].text()) {
+            const auto button = button_of(*name);
+            if (!button) return std::unexpected(std::format("step {}: a press is of `left`, `right` or `middle`", i));
+            steps.push_back(Act::Press{button, static_cast<int>(std::clamp<std::int64_t>(one["times"].integer().value_or(1), 1, 3))});
+        } else if (one["scroll"]) {
+            const auto by = two("scroll");
+            if (!by) return std::unexpected(std::format("step {}: a scroll is [right, down], in steps of a wheel", i));
+            steps.push_back(Act::Scroll{std::clamp((*by)[0], -100.0, 100.0), std::clamp((*by)[1], -100.0, 100.0)});
+        } else if (const auto key = one["key"].text()) {
+            const auto chord = opensal::keys::chord_of(*key);
+            if (!chord) return std::unexpected(std::format("step {}: `{}` is no key: `Ctrl+S`, `F5`, `Left`, `a`", i, *key));
+            steps.push_back(Act::Key{chord->symbol, chord->modifiers});
+        } else if (const auto text = one["text"].text()) steps.push_back(Act::Text{std::string(*text)});
+        else return std::unexpected(std::format("step {} is none of `point`, `press`, `drag`, `scroll`, `key`, `text`", i));
+    }
+    if (steps.empty()) return std::unexpected("`does` is a list of steps");
+    return steps;
+}
+// The places it is at, as one area of what they are of; none: it says no place.
+std::optional<std::array<double, 4>> area_of(std::span<const Act::Step> steps) {
+    std::optional<std::array<double, 4>> area;    // left, top, right, bottom
+    const auto at = [&](double x, double y) { area = area ? std::array{std::min((*area)[0], x), std::min((*area)[1], y), std::max((*area)[2], x), std::max((*area)[3], y)} : std::array{x, y, x, y}; };
+    for (const auto& step : steps) {
+        if (const auto* const to = std::get_if<Act::Point>(&step)) at(to->x, to->y);
+        if (const auto* const to = std::get_if<Act::Drag>(&step)) at(to->x, to->y);
+    }
+    if (area) (*area)[2] -= (*area)[0], (*area)[3] -= (*area)[1];
+    return area;
 }
 
 // How the plane was looked at, as the request that looks at it so again.
@@ -156,6 +203,14 @@ std::optional<DesktopSubject::Place> DesktopSubject::place_of(const Request& req
     constexpr std::array<std::pair<std::string_view, std::string_view>, 6> kWrites{{{"desktop.focus", "focused"}, {"desktop.move", "workspace"}, {"desktop.place", "at"}, {"desktop.stand", "as"}, {"desktop.show", "current"}, {"desktop.workspace", ""}}};
     const auto        write = std::ranges::find(kWrites, std::string_view(request.op), &std::pair<std::string_view, std::string_view>::first);
     const std::string property(write == kWrites.end() ? std::string_view{} : write->second);
+    if (request.op == "desktop.input") {
+        // What it reaches of the window: who holds another part of it is not in the way.
+        const auto steps = steps_of(request["does"]);
+        auto       area = steps ? area_of(*steps) : std::nullopt;
+        auto       window = static_cast<WindowId>(request["window"].integer().value_or(0));
+        if (window == 0 && area) window = desktop_.window_at((*area)[0], (*area)[1]), area.reset();
+        return Place{.address = window ? std::format("window/{}", window) : std::string("interface"), .property = {}, .reach = {.span = {}, .region = area}};
+    }
     if (const auto window = request["window"].integer()) return Place{.address = std::format("window/{}", *window), .property = property, .reach = {}};
     if (const auto workspace = request["workspace"].integer()) return Place{.address = std::format("workspace/{}", *workspace), .property = property, .reach = {}};
     if (const auto program = request["program"].integer()) return Place{.address = std::format("program/{}", *program), .property = {}, .reach = {}};
@@ -226,6 +281,45 @@ std::expected<std::vector<kernel::DesignProperty>, std::string> DesktopSubject::
     return std::unexpected(std::format("nothing on the desktop is at `{}`", address));
 }
 
+// In a window, by a pointer and a keyboard of who asks: the person's are not touched (`Desktop::act`).
+void DesktopSubject::inputs(const Window* window, const Request& request, Answer& answer) {
+    auto steps = steps_of(request["does"]);
+    if (!steps) return answer.fail(openas::error_code::invalid_argument, steps.error());
+    const auto count = steps->size();
+    const auto act = desktop_.act({.who = openas::short_form(request.actor), .window = window ? window->id : 0, .steps = *std::move(steps)});
+    works_.push_back({.act = act, .version = 0, .steps = count, .answer = answer.later()});
+    worked();
+}
+// Those that are over are answered.
+void DesktopSubject::worked() {
+    std::erase_if(works_, [&](Works& one) {
+        const auto came = desktop_.acted(one.act);
+        if (!came) return false;
+        auto&      answer = one.answer;
+        const auto address = came->window ? std::format("window/{}", came->window) : std::string("interface");
+        if (came->steps) answer.changed(address, "input", "set", std::format("{}", came->steps));
+        const auto facts = desktop_.facts();
+        const auto now = std::ranges::find(facts.windows, came->window, &Window::id);
+        if (came->why.empty()) {
+            answer.data(std::format(R"({{"version":{},"steps":{},"window":{},"undo":null}})", facts.version, came->steps, now == facts.windows.end() ? "null" : json(facts, *now)));
+            answer.result();
+            return true;
+        }
+        const auto how_far = came->steps ? std::format(" ({} of {} steps were done)", came->steps, one.steps) : std::string{};
+        if (came->person) {
+            answer.data(std::format(R"({{"held_by":"person","steps":{},"retry_after":{:.3f}}})", came->steps, came->again.count()));
+            answer.fail(openas::error_code::refused, std::format("{}: try again after {:.2f} s{}", came->why, came->again.count(), how_far), openas::exit_code::failed,
+                        R"([{"why":"what the program can do by its own operations needs no hand","request":{"op":"desktop.request","says":{"op":"describe"}}}])");
+        } else {
+            answer.data(std::format(R"({{"steps":{}}})", came->steps));
+            answer.fail(openas::error_code::failed, std::format("{}{}", came->why, how_far), openas::exit_code::failed,
+                        came->window ? std::format(R"([{{"why":"how that window is now","request":{{"op":"desktop.picture","window":{}}}}},{{"why":"to have it shown","request":{{"op":"desktop.focus","window":{}}}}}])", came->window, came->window)
+                                     : std::string(R"([{"why":"the windows there are","request":{"op":"desktop.state"}}])"));
+        }
+        return true;
+    });
+}
+
 void DesktopSubject::operate(std::string_view operation, const Request& request, Answer& answer) {
     const Facts facts = desktop_.facts();
     const auto  wrong = [&](std::string_view text) { answer.fail(openas::error_code::invalid_argument, text); };
@@ -294,17 +388,26 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
         return answer.result();
     }
     if (operation == "desktop.picture") {
+        // Of a window: what it draws, and what hangs out of it, a menu; with where that begins, for who points there next.
         std::optional<layout::Rect> region;
-        if (window) region = window->at;
+        layout::Rect                drawn;
+        if (window && !window->surfaces.empty()) {
+            drawn = window->surfaces.front().at;
+            const auto left = std::ranges::min(window->surfaces, {}, [](const auto& s) { return s.at.x; }).at.x, top = std::ranges::min(window->surfaces, {}, [](const auto& s) { return s.at.y; }).at.y;
+            double     right = 0, bottom = 0;
+            for (const auto& s : window->surfaces) right = std::max(right, s.at.x + s.at.width), bottom = std::max(bottom, s.at.y + s.at.height);
+            const auto from_x = std::max(0.0, left), from_y = std::max(0.0, top);
+            region = layout::Rect{from_x, from_y, std::min(right, facts.screen.width) - from_x, std::min(bottom, facts.screen.height) - from_y};
+        }
         if (const auto given = request["region"]) {
             const auto four = numbers(given, 4);
             if (!four || (*four)[2] <= 0 || (*four)[3] <= 0) return wrong("a region is [x, y, width, height], logical pixels");
             region = layout::Rect{(*four)[0], (*four)[1], (*four)[2], (*four)[3]};
         }
-        auto       picture = desktop_.picture(region);
+        auto       picture = desktop_.picture(region, window ? window->id : 0);
         const auto png = osal::png({.width = static_cast<std::uint32_t>(picture.width), .height = static_cast<std::uint32_t>(picture.height), .pixels = std::move(picture.pixels)});
         if (picture.width <= 0 || picture.height <= 0) return wrong("nothing of the screen is there");
-        answer.data(std::format(R"({{"version":{},"width":{},"height":{},"mime":"image/png","base64":"{}"}})", facts.version, picture.width, picture.height, mlibs::base64::encode(std::span(reinterpret_cast<const std::uint8_t*>(png.data()), png.size()))));
+        answer.data(std::format(R"({{"version":{},"width":{},"height":{},"from":[{},{}],"scale":{},"mime":"image/png","base64":"{}"}})", facts.version, picture.width, picture.height, number(region ? region->x - drawn.x : 0), number(region ? region->y - drawn.y : 0), number(region ? picture.width / region->width : picture.width / facts.screen.width), mlibs::base64::encode(std::span(reinterpret_cast<const std::uint8_t*>(png.data()), png.size()))));
         return answer.result();
     }
     if (operation == "desktop.request") {
@@ -487,47 +590,7 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
     }
     if (operation == "desktop.start") return starts(facts, request, answer);
     if (operation == "desktop.install" || operation == "desktop.previous" || operation == "desktop.uninstall") return installs(operation, request, answer);
-    if (operation == "desktop.input") {
-        const auto does = request["does"];
-        // All of it is read before any is done.
-        std::vector<std::function<void()>> steps;
-        double left = 0, top = 0;
-        if (window && !window->surfaces.empty()) left = window->surfaces.front().at.x, top = window->surfaces.front().at.y;
-        const auto strikes = [&](opensal::keys::Stroke stroke, std::uint32_t modifiers) {
-            steps.push_back([this, stroke, modifiers] {
-                constexpr std::array<std::pair<std::uint32_t, std::uint32_t>, 4> kHeld{{{opensal::mod::ctrl, 29}, {opensal::mod::shift, 42}, {opensal::mod::alt, 56}, {opensal::mod::super, 125}}};
-                const auto held = modifiers | (stroke.shift ? opensal::mod::shift : 0);
-                for (const auto& [mod, code] : kHeld)
-                    if (held & mod) desktop_.strikes(code, true);
-                desktop_.strikes(stroke.code, true), desktop_.strikes(stroke.code, false);
-                for (const auto& [mod, code] : kHeld | std::views::reverse)
-                    if (held & mod) desktop_.strikes(code, false);
-            });
-        };
-        for (std::size_t i = 0; i < does.size(); ++i) {
-            const auto one = does[i];
-            if (const auto to = one["point"]) {
-                const auto two = numbers(to, 2);
-                if (!two) return wrong("a point is [x, y]");
-                steps.push_back([this, x = left + (*two)[0], y = top + (*two)[1]] { desktop_.points(x, y); });
-            } else if (const auto button = one["press"].text()) {
-                const auto code = *button == "left" ? opensal::button::left : *button == "right" ? opensal::button::right : *button == "middle" ? opensal::button::middle : 0;
-                if (!code) return wrong("a press is of `left`, `right` or `middle`");
-                for (auto times = std::clamp<std::int64_t>(one["times"].integer().value_or(1), 1, 3); times > 0; --times)
-                    steps.push_back([this, code] { desktop_.presses(code, true), desktop_.presses(code, false); });
-            } else if (const auto key = one["key"].text()) {
-                const auto chord = opensal::keys::chord_of(*key);
-                const auto stroke = chord ? opensal::keys::stroke_of(chord->symbol) : std::nullopt;
-                if (!stroke) return wrong(std::format("`{}` is no key: `Ctrl+S`, `F5`, `Left`, `a`", *key));
-                strikes(*stroke, chord->modifiers);
-            } else if (const auto text = one["text"].text()) steps.push_back([this, words = std::string(*text)] { desktop_.writes(words); });
-            else return wrong(std::format("step {} is none of `point`, `press`, `key`, `text`", i));
-        }
-        if (steps.empty()) return wrong("`does` is a list of steps");
-        if (window) desktop_.focus(window->id);
-        for (const auto& step : steps) step();
-        return done(window ? place_of(*window) : std::string(), "input", std::format("{}", steps.size()), "");
-    }
+    if (operation == "desktop.input") return inputs(window, request, answer);
     answer.fail(openas::error_code::not_found, std::format("the desktop has no operation `{}`", operation));
 }
 
@@ -751,6 +814,7 @@ void DesktopSubject::poll() {
         });
     }
     ends();
+    worked();
     for (std::size_t index = 0; index < conversations_.size(); ++index) hears(*conversations_[index]);    // hearing one may begin another
     std::erase_if(conversations_, [now = std::chrono::steady_clock::now()](const auto& one) { return one->asked.empty() && (one->inbox->over() || now - one->used > kIdle); });
     if (waits_.empty()) return;

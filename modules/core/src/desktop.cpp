@@ -182,7 +182,7 @@ struct Desktop::State {
         std::uint64_t           next { 0 }, until { 0 };
     };
     std::deque<Doing>                       doing;
-    std::vector<Acted>                      acted;
+    std::deque<Acted>                       acted;                         // what came of those that are over, until it is asked for
     std::uint64_t                           acts { 0 };
     std::vector<Facts::LookAt>              look_at;                       // what agents ask a person to look at
     std::vector<Presented>                  presented;                     // where the interface draws windows that are on their way
@@ -1292,6 +1292,7 @@ struct Desktop::State {
         }
         for (const auto code : by.held) by.keyboard.strikes(code, 0);
         by.buttons.clear(), by.held.clear(), by.pressed_on = {}, by.does = {};
+        if (acted.size() > 4096) acted.pop_front();
         acted.push_back({.number = one.number, .steps = one.step, .why = how.why, .person = how.person, .again = std::chrono::nanoseconds{how.again}, .window = one.act.window});
         looks_beneath(person);                                             // it may be theirs again
         ++version;
@@ -1401,7 +1402,7 @@ struct Desktop::State {
                 if (const auto* const on = within(p, s, by.x, by.y)) enters(by, {p.number, on->display}, when), tells_place(by, when);
             return true;
         }
-        case Moment::What::turn:
+        case Moment::What::scroll:
             if (!in_it(by.over)) return std::unexpected("your pointer is not in that window: say where first (`point`)");
             uses(p, by);
             report(p, {{ev::rel, ev::rel_hwheel_hi, static_cast<std::int32_t>(std::lround(moment.x * 120))}, {ev::rel, ev::rel_wheel_hi, static_cast<std::int32_t>(std::lround(moment.y * -120))}}, when);
@@ -1415,7 +1416,7 @@ struct Desktop::State {
             moment.down ? void(by.held.insert(code)) : void(by.held.erase(code));
             return true;
         }
-        case Moment::What::write: {
+        case Moment::What::text: {
             if (!one.placed) return std::unexpected("another has been in that program since you were: say where to write first (`point`, `press`)");
             const auto* const on = typed();
             if (!on->typing.wanted) {
@@ -2098,9 +2099,20 @@ std::uint64_t Desktop::act(Act does) {
     state.ring();
     return number;
 }
-std::vector<Acted> Desktop::acted() {
+std::optional<Acted> Desktop::acted(std::uint64_t number) {
     const State::Holding held{*state_};
-    return std::exchange(state_->acted, {});
+    const auto it = std::ranges::find(state_->acted, number, &Acted::number);
+    if (it == state_->acted.end()) return std::nullopt;
+    auto out = std::move(*it);
+    state_->acted.erase(it);
+    return out;
+}
+WindowId Desktop::window_at(double x, double y) const {
+    auto& state = *state_;
+    const State::Holding held{state};
+    const auto [p, s] = state.beneath(state.pixels(x), state.pixels(y));
+    const auto* const window = s ? State::root(*p, s->display) : nullptr;
+    return window ? window->window : 0;
 }
 void Desktop::leaves(std::string_view who) {
     const State::Holding held{*state_};

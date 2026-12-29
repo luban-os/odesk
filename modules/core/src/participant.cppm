@@ -9,8 +9,8 @@ import opensal.keys;
 export namespace odesk::participant {
 
 struct Moment {
-    enum class What : std::uint8_t { to, button, turn, key, write } what { What::to };
-    double        x { 0 }, y { 0 };                   // where to; of a wheel, how far
+    enum class What : std::uint8_t { to, button, scroll, key, text } what { What::to };
+    double        x { 0 }, y { 0 };                   // where to; or how far it scrolls
     std::uint32_t code { 0 };                         // of a button or a key
     bool          down { false }, rests { false };    // it goes down; the next comes a moment later
     std::string   text;
@@ -43,7 +43,7 @@ std::optional<opensal::keys::Stroke> stroke_of(std::uint32_t symbol, const opens
 }
 
 std::string_view name_of(const Act::Step& step) {
-    constexpr std::array<std::string_view, std::variant_size_v<Act::Step>> kNames{"point", "press", "drag", "turn", "key", "write"};
+    constexpr std::array<std::string_view, std::variant_size_v<Act::Step>> kNames{"point", "press", "drag", "scroll", "key", "text"};
     return kNames[step.index()];
 }
 
@@ -59,7 +59,7 @@ std::deque<Moment> moments(const Act::Step& step, double x, double y, const open
             button(of.button, true);
             for (int i = 1; i <= kAlong; ++i) all.push_back({.x = std::lerp(x, of.x, i / double{kAlong}), .y = std::lerp(y, of.y, i / double{kAlong}), .rests = true});
             button(of.button, false);
-        } else if constexpr (std::same_as<S, Act::Turn>) all.push_back({.what = What::turn, .x = of.right, .y = of.down, .rests = true});
+        } else if constexpr (std::same_as<S, Act::Scroll>) all.push_back({.what = What::scroll, .x = of.right, .y = of.down, .rests = true});
         else if constexpr (std::same_as<S, Act::Key>) {
             const auto stroke = stroke_of(of.symbol, layout);
             if (!stroke) return;
@@ -69,7 +69,7 @@ std::deque<Moment> moments(const Act::Step& step, double x, double y, const open
             key(stroke->code, true), key(stroke->code, false);
             for (const auto& [modifier, code] : kHeld | std::views::reverse)
                 if (held & modifier) key(code, false);
-        } else all.push_back({.what = What::write, .text = of.text});
+        } else all.push_back({.what = What::text, .text = of.text});
     }, step);
     return all;
 }

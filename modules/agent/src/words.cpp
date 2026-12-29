@@ -13,7 +13,7 @@ namespace odesk::agent {
 namespace {
 
 struct Asks { std::string_view operation, text; };    // `{window}`, `{program}`, … : a parameter of the request, by its name where it has one
-struct Hand { std::string_view points, presses, more, keys, writes, left, right, middle, between; };    // what is done as by a hand, step by step
+struct Hand { std::string_view points, drags, scrolls, presses, more, keys, writes, left, right, middle, between; };    // what is done as by a hand, step by step
 struct Tongue {
     std::string_view      begins;                     // of a locale
     Phrases               phrases;
@@ -26,11 +26,11 @@ const std::array<Tongue, 2>& tongues() {
     static const std::array<Tongue, 2> all{{
         {"zh", {.stops = "停止 Agent", .goes_on = "让 Agent 继续", .asks = "{} 请求", .yes = "允许这一次", .no = "不允许"}, "「{}」", "{0} 的理由：{1}", "做了之后不能撤回。", "它做了什么，桌面不知道，也不能撤回。", "做了之后可以撤回。", "{0} 看了你指着的东西：{1}", "「{0}」意外退出了", "允许了 {0}：{1}", "没有允许 {0}：{1}", "安装应用 {0} {1}", "签名者 {0}", "它不是可以安装的应用：{0}",
          "在{0}里：{1}",
-         {.points = "指到 ({0}, {1})", .presses = "按{0}", .more = "按{0} {1} 次", .keys = "按 {0}", .writes = "写入{0}", .left = "左键", .right = "右键", .middle = "中键", .between = "，"},
+         {.points = "指到 ({0}, {1})", .drags = "拖到 ({0}, {1})", .scrolls = "滚动 ({0}, {1})", .presses = "按{0}", .more = "按{0} {1} 次", .keys = "按 {0}", .writes = "写入{0}", .left = "左键", .right = "右键", .middle = "中键", .between = "，"},
          {
              {"desktop.close", "关闭窗口{window}"},
              {"desktop.dismiss", "让程序{program}离开，连同它的窗口"},
-             {"desktop.input", "像你的手一样操作{window}：{does}"},
+             {"desktop.input", "用它自己的指针和键盘操作{window}：{does}"},
              {"desktop.move", "把窗口{window}移到工作区 {workspace}"},
              {"desktop.focus", "把窗口{window}放到前面"},
              {"desktop.place", "把窗口{window}放到 {at}"},
@@ -60,11 +60,11 @@ const std::array<Tongue, 2>& tongues() {
          }},
         {"", {}, "“{}”", "{0} says why: {1}", "Once done it cannot be taken back.", "What it does is not known to the desktop, and cannot be taken back.", "It can be taken back.", "{0} looked at what you point at: {1}", "“{0}” ended unexpectedly", "Allowed {0}: {1}", "Did not allow {0}: {1}", "Install the application {0} {1}", "Signed by {0}", "It is no application that can be installed: {0}",
          "In {0}: {1}",
-         {.points = "point at ({0}, {1})", .presses = "press the {0} button", .more = "press the {0} button {1} times", .keys = "press {0}", .writes = "write {0}", .left = "left", .right = "right", .middle = "middle", .between = ", "},
+         {.points = "point at ({0}, {1})", .drags = "drag to ({0}, {1})", .scrolls = "scroll by ({0}, {1})", .presses = "press the {0} button", .more = "press the {0} button {1} times", .keys = "press {0}", .writes = "write {0}", .left = "left", .right = "right", .middle = "middle", .between = ", "},
          {
              {"desktop.close", "Close the window {window}"},
              {"desktop.dismiss", "Let the program {program} go, and its windows with it"},
-             {"desktop.input", "Use {window} as your hand would: {does}"},
+             {"desktop.input", "Work in {window} with its own pointer and keyboard: {does}"},
              {"desktop.move", "Move the window {window} to workspace {workspace}"},
              {"desktop.focus", "Bring the window {window} to the front"},
              {"desktop.place", "Put the window {window} at {at}"},
@@ -124,10 +124,15 @@ constexpr std::size_t kReadWhole = 1000;                  // a question a person
 std::string steps_of(const mlibs::json::Node& does, const Tongue& tongue) {
     std::string out;
     for (const auto& one : does.items()) {
-        const auto  number = [&](std::size_t at) { return std::format("{:.6g}", one["point"][at].number().value_or(0)); };
+        const auto  two = [&](std::string_view text, std::string_view name) {
+            const auto number = [&](std::size_t at) { return std::format("{:.6g}", one[name][at].number().value_or(0)); };
+            return said(text, number(0), number(1));
+        };
         const auto& hand = tongue.hand;
         std::string step;
-        if (one["point"]) step = said(hand.points, number(0), number(1));
+        if (one["drag"]) step = two(hand.drags, "drag");
+        else if (one["point"]) step = two(hand.points, "point");
+        else if (one["scroll"]) step = two(hand.scrolls, "scroll");
         else if (const auto button = one["press"].text()) {
             const auto of = *button == "right" ? hand.right : *button == "middle" ? hand.middle : hand.left;
             const auto times = one["times"].integer().value_or(1);

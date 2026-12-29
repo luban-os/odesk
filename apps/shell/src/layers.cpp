@@ -386,7 +386,7 @@ struct Interface::State {
                         if (const auto* const number = each.get(key)) rows.push_back({std::format("{}-{}", key, number->as_int()), each});
                 put(name, rows);
             }
-            shows_agents(), shows_notices();
+            shows_agents(), shows_notices(), shows_pointers();
         });
         if (const auto log = static_cast<std::uint64_t>(number_of(facts.all, "log")); log != asked_log) asked_log = log, reads_log();
         if (looks_back()) reads_past();
@@ -409,6 +409,27 @@ struct Interface::State {
         }
         put("agents", agents);
     }
+
+    // The pointers agents have of their own, each where it is in its window: it goes along with that. Drawn as every participant
+    // is (omui's agent presence), by who it is and in their colour.
+    void shows_pointers() {
+        auto* const presence = over.kernel_books().presence.get();
+        const auto* const all = facts.all.get("participants");
+        if (!presence) return;
+        const double now = over.now().count();
+        std::vector<std::string> here;
+        for (const auto& each : all && all->list() ? *all->list() : std::vector<Value>{}) {
+            const auto        who = text_of(each, "who");
+            const auto* const at = each.get("at");
+            const auto        window = std::ranges::find(facts.windows, static_cast<std::uint64_t>(number_of(each, "window")), &Facts::Window::id);
+            if (!at || !at->list() || at->list()->size() != 2 || window == facts.windows.end()) continue;
+            presence->point(who, meng::agent::Pointed{.target = {"desktop", std::format("window/{}", window->id)}, .place = {.at = {(*at->list())[0].as_double() - window->at.x, (*at->list())[1].as_double() - window->at.y}, .count = 2}, .time = {}, .doing = text_of(each, "does")}, now);
+            here.push_back(who);
+        }
+        for (const auto& who : std::exchange(pointing, here))
+            if (!std::ranges::contains(here, who)) presence->point(who, std::nullopt, now);
+    }
+    std::vector<std::string> pointing;                                     // those who had one
 
     // An agent's act as it is done: its pointer goes to the window it is about, and the window answers (workbench.view).
     bool first_read { false };
@@ -457,7 +478,9 @@ struct Interface::State {
         std::uint64_t id = 0;
         const auto    digits = std::string_view(what.target.at).substr(7);
         std::from_chars(digits.data(), digits.data() + digits.size(), id);
-        return drawn_at(id);
+        const auto at = drawn_at(id);
+        if (!at || !what.place || what.place->count != 2) return at;
+        return omui::Rect{at->x + static_cast<float>(what.place->at[0]), at->y + static_cast<float>(what.place->at[1]), 0, 0};
     }
     std::optional<omui::Rect> drawn_at(std::uint64_t id) const {
         const auto rect_of = [](const Rect& r) { return omui::Rect{static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(r.width), static_cast<float>(r.height)}; };

@@ -160,7 +160,7 @@ public:
     // When one who waits is answered whatever happens; none: nobody waits.
     std::optional<std::chrono::steady_clock::time_point> next() const;
 
-    meng::agent::Facets facets() const noexcept override { return {.operations = true, .structure = true, .properties = true}; }
+    meng::agent::Facets facets() const noexcept override { return {.operations = true, .structure = true, .properties = true, .reach = true}; }
     std::optional<Place> place_of(const meng::agent::Request& request) const override;
     std::expected<std::vector<meng::agent::DesignNode>, std::string> children(std::string_view address) override;
     std::vector<meng::agent::NodeKind> kinds() const override;
@@ -171,6 +171,12 @@ private:
         std::uint64_t                         since { 0 };
         std::chrono::steady_clock::time_point until;
         meng::agent::Answer                   answer;
+    };
+    // One whose hand is at work in a window (`desktop.input`).
+    struct Works {
+        std::uint64_t       act { 0 }, version { 0 };
+        std::size_t         steps { 0 };
+        meng::agent::Answer answer;
     };
     // One that was started and has not come in yet.
     struct Begins {
@@ -189,6 +195,8 @@ private:
         std::chrono::steady_clock::time_point until {};
     };
     void starts(const Facts& facts, const meng::agent::Request& request, meng::agent::Answer& answer);
+    void inputs(const Facts::Window* window, const meng::agent::Request& request, meng::agent::Answer& answer);
+    void worked();
     void ends();
     void installs(std::string_view operation, const meng::agent::Request& request, meng::agent::Answer& answer);
     // What passes between one who asks here and a program (`desktop.request`), in the protocol the program speaks.
@@ -218,6 +226,7 @@ private:
     Desktop&                                   desktop_;
     Oversight*                                 oversight_;
     std::vector<Waits>                         waits_;
+    std::vector<Works>                         works_;
     std::vector<Begins>                        begins_;
     std::vector<Runs>                          runs_;
     std::uint64_t                              seen_ { 0 };                 // the version at which they were looked at

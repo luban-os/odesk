@@ -14,7 +14,7 @@ The desktop as an agent finds it: one subject of [magent](https://github.com/men
 - **The person** answers questions and stops every agent at the core's own word (`desktop.ask`, `desktop.stop`); who reads what they point at (`desktop.pointed`) gives a reason, and it is on record.
 - **The person is shown, not taken there** (`desktop.look_at`): a window or a part of it is outlined with the reason, and they go there by themselves; what they say to that is a remark at the window (`annotate`), and `remarks` of the state is another then.
 - **What was**: `desktop.log` says what was done in words a person reads, `desktop.past` how the desktop was then.
-- **A window's inside is its program's**: `desktop.input` is a person's hand, for programs that have no operations of their own.
+- **A window's inside is its program's**: an agent asks it by `desktop.request`; for programs that have no operations of their own, `desktop.input` works in a window with a pointer and a keyboard of the agent's own, beside the person and other agents, and `claim` holds a window or a part of it for several requests.
 
 The catalogs are odesk.client's ([desktop.ops.xdef.ts](../client/desktop.ops.xdef.ts)): whoever asks goes by them.
 

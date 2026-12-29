@@ -22,9 +22,9 @@ using odesk::Act;
 namespace {
 
 bool sooner(auto is_so) {
-    for (int i = 0; i < 2000; ++i) {
+    for (int i = 0; i < 5000; ++i) {
         if (is_so()) return true;
-        std::this_thread::sleep_for(5ms);
+        std::this_thread::sleep_for(2ms);
     }
     return false;
 }
@@ -33,8 +33,6 @@ bool sooner(auto is_so) {
 struct Room {
     osal::Headless                       person;
     std::unique_ptr<odesk::Desktop>      desktop;
-    std::mutex                           mutex;
-    std::map<std::uint64_t, odesk::Acted> acted;
     std::jthread                         turns;
 
     explicit Room(std::chrono::nanoseconds pace = 1ms) {
@@ -44,10 +42,7 @@ struct Room {
         expect(fatal(made.has_value())) << (made ? "" : made.error());
         desktop = *std::move(made);
         turns = std::jthread{[this](std::stop_token ends) {
-            while (!ends.stop_requested() && desktop->turn(100ms)) {
-                const std::lock_guard held{mutex};
-                for (const auto& one : desktop->acted()) acted[one.number] = one;
-            }
+            while (!ends.stop_requested() && desktop->turn(100ms)) {}
         }};
         expect(fatal(sooner([&] { return !person.windows().empty(); })));
     }
@@ -59,12 +54,7 @@ struct Room {
     std::uint32_t own() const { return person.windows().front().surface; }
     std::optional<odesk::Acted> came_of(std::uint64_t number) {
         std::optional<odesk::Acted> out;
-        sooner([&] {
-            const std::lock_guard held{mutex};
-            const auto it = acted.find(number);
-            if (it != acted.end()) out = it->second;
-            return out.has_value();
-        });
+        sooner([&] { return (out = desktop->acted(number)).has_value(); });
         return out;
     }
     odesk::Acted does(Act act) {
@@ -189,7 +179,7 @@ UTest Participants__AnAgentWorksInItsWindowWhileThePersonIsTypedToInTheirs{"Part
     expect(sooner([&] { return notes.count("lets_go") == 1 && notes.typed_to() == 1 && mail.typed_to() == 0; }));
     notes.forgets(), mail.forgets();
     const auto pointed = room.desktop->pointed();
-    const auto came = room.does({.who = "agent:ada", .window = its, .steps = {Act::Point{40, 30}, Act::Press{button::left, 2}, Act::Write{"hello"}, Act::Key{'s', mod::ctrl}, Act::Turn{0, 3}, Act::Drag{140, 80, button::left}}});
+    const auto came = room.does({.who = "agent:ada", .window = its, .steps = {Act::Point{40, 30}, Act::Press{button::left, 2}, Act::Text{"hello"}, Act::Key{'s', mod::ctrl}, Act::Scroll{0, 3}, Act::Drag{140, 80, button::left}}});
     expect(came.why.empty() && came.steps == 6) << came.why;
     expect(sooner([&] { return mail.count("lets_go") == 3; }));
     const auto heard = mail.heard();
@@ -230,7 +220,7 @@ UTest Participants__ThreeWorkAtOnceAndNothingComesToAnothersWindow{"Participants
             std::minstd_rand chance(static_cast<unsigned>(7 + i));
             const auto somewhere = [&](double most) { return static_cast<double>(chance() % static_cast<unsigned>(most)); };
             for (int n = 0; n < kTimes; ++n) {
-                const auto came = room.does({.who = std::format("agent:{}", i), .window = at[i], .steps = {Act::Point{somewhere(390), somewhere(290)}, Act::Press{button::left}, Act::Write{std::format("{}-{}", i, n)}, Act::Drag{somewhere(390), somewhere(290), button::left}}});
+                const auto came = room.does({.who = std::format("agent:{}", i), .window = at[i], .steps = {Act::Point{somewhere(390), somewhere(290)}, Act::Press{button::left}, Act::Text{std::format("{}-{}", i, n)}, Act::Drag{somewhere(390), somewhere(290), button::left}}});
                 if (came.why.empty()) ++whole[i];
                 else if (whole[i] == n) std::println("      agent {} at {}: {}", i, n, came.why);
             }
@@ -273,7 +263,7 @@ UTest Participants__ThePersonIsWaitedForAndNeverWaits{"Participants.ThePersonIsW
     std::this_thread::sleep_for(std::chrono::duration_cast<std::chrono::milliseconds>(refused.again) + 20ms);
     // Its turn now; and the person comes in the middle of it.
     notes.forgets();
-    const auto number = room.desktop->act({.who = "agent:ada", .window = id, .steps = {Act::Point{40, 30}, Act::Drag{300, 200, button::left}, Act::Write{"never"}}});
+    const auto number = room.desktop->act({.who = "agent:ada", .window = id, .steps = {Act::Point{40, 30}, Act::Drag{300, 200, button::left}, Act::Text{"never"}}});
     expect(sooner([&] { return notes.count("drags") >= 2; }));
     room.person.clicks(room.own(), 200, 300);
     const auto cut = room.came_of(number);
@@ -303,7 +293,7 @@ UTest Participants__WhatTwoAgentsDoInOneProgramIsNotMixed{"Participants.WhatTwoA
     std::vector<std::uint64_t> all;
     for (int n = 0; n < 40; ++n)
         for (const int who : {0, 1})
-            all.push_back(room.desktop->act({.who = std::format("agent:{}", who), .window = id, .steps = {Act::Point{10.0 + who * 100, 10.0 + n}, Act::Press{button::left}, Act::Write{std::format("{}-{}", who, n)}}}));
+            all.push_back(room.desktop->act({.who = std::format("agent:{}", who), .window = id, .steps = {Act::Point{10.0 + who * 100, 10.0 + n}, Act::Press{button::left}, Act::Text{std::format("{}-{}", who, n)}}}));
     for (const auto number : all) {
         const auto came = room.came_of(number);
         expect(came && came->why.empty()) << (came ? came->why : "never");
@@ -317,9 +307,9 @@ UTest Participants__WhatTwoAgentsDoInOneProgramIsNotMixed{"Participants.WhatTwoA
     }
     expect(right == 80) << std::format("each wrote where it had pressed itself: {}", right);
     // Who did not say where, after another was there, is not let write just anywhere.
-    const auto lost = room.does({.who = "agent:0", .window = id, .steps = {Act::Write{"where?"}}});
+    const auto lost = room.does({.who = "agent:0", .window = id, .steps = {Act::Text{"where?"}}});
     expect(!lost.why.empty() && !lost.person && sheet.count("text") == 80) << lost.why;
-    expect(room.does({.who = "agent:1", .window = id, .steps = {Act::Write{"here"}}}).why.empty()) << "the one who was there last goes on";
+    expect(room.does({.who = "agent:1", .window = id, .steps = {Act::Text{"here"}}}).why.empty()) << "the one who was there last goes on";
 }};
 
 UTest Participants__EachPastesWhatTheyCopied{"Participants.EachPastesWhatTheyCopied", tag{"participants"}, [] {

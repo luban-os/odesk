@@ -194,6 +194,64 @@ UTest Agent__WhatCannotBeTakenBackIsAskedAbout{"Agent.WhatCannotBeTakenBackIsAsk
     expect(sooner([&] { return notes.told(&Program::asked); })) << "the program is asked, and answers itself";
 }};
 
+// Several agents at one desktop, each with a pointer of its own; one that holds a window, or a part of it, is not come between.
+UTest Agent__SeveralWorkAtOnceAndOneHoldsWhatItWorksIn{"Agent.SeveralWorkAtOnceAndOneHoldsWhatItWorksIn", tag{"agent"}, [] {
+    Table      table;
+    Program    notes{*table.desktop, "Notes", 0xffff0000}, mail{*table.desktop, "Mail", 0xff00ff00};
+    const auto facts = table.desktop->facts();
+    const auto first = facts.windows[0].id, second = facts.windows[1].id;
+    const auto claims = std::make_shared<meng::agent::Claims>();
+    const auto session = [&](std::string name) {
+        const openas::Actor actor{openas::Kind::agent, std::move(name), {}};
+        const auto          access = odesk::agent::access();
+        (void)access->give({.actor = actor, .effect = openas::Effect::external, .scope = {"desktop.input"}, .places = {}, .until = {}, .runs = {}, .answers = {}});
+        return meng::agent::SubjectSession{{table.subject.get()}, {.access = access, .actor = actor, .claims = claims}};
+    };
+    auto       ada = session("ada"), bo = session("bo");
+    const auto ask = [](meng::agent::SubjectSession& who, const Json& request) {
+        Json       out = Json::object();
+        const auto answered = meng::agent::answer_to(who, request.dump(), 5s);
+        for (const auto& line : answered.records) {
+            const auto record = Json::parse(line);
+            if (record["kind"] == "data") out.update(record["data"]);
+            if (record["kind"] == "error") out["error"] = record;
+        }
+        out["exit"] = answered.exit_code;
+        return out;
+    };
+    const auto writes = [](odesk::WindowId window, double x, double y, std::string text) { return Json{{"op", "desktop.input"}, {"window", window}, {"does", {{{"point", {x, y}}}, {{"press", "left"}}, {{"text", std::move(text)}}}}}; };
+    const auto front = facts.windows[1].focused ? second : first;
+    // Each in its own, and none takes the front.
+    const auto one = ask(ada, writes(first, 20, 20, "a")), two = ask(bo, writes(second, 20, 20, "b"));
+    expect(one["exit"] == 0 && two["exit"] == 0 && one["steps"] == 3) << one.dump() << two.dump();
+    expect(sooner([&] { return notes.told(&Program::text) == "a" && mail.told(&Program::text) == "b"; }));
+    const auto state = ask(ada, {{"op", "desktop.state"}});
+    expect(fatal(state["participants"].size() == 2)) << state["participants"].dump();
+    expect(state["participants"][0]["who"] == "agent:ada" && state["participants"][0]["window"] == first && state["participants"][1]["window"] == second && state["participants"][0]["does"].is_null()) << state["participants"].dump();
+    expect(state["front"]["window"] == front) << "the front is the person's";
+    // One holds the left half of a window: another writes at the right, and is told by whom the left is held.
+    const auto held = ask(ada, {{"op", "claim"}, {"subject", "desktop"}, {"at", std::format("window/{}", first)}, {"region", {0, 0, 150, 200}}, {"intent", "filling in the form"}});
+    expect(held["exit"] == 0) << held.dump();
+    expect(ask(bo, writes(first, 200, 50, "c"))["exit"] == 0);
+    const auto refused = ask(bo, writes(first, 100, 50, "d"));
+    expect(refused["exit"] != 0 && refused["held_by"] == "agent:ada" && refused["retry_after"].get<double>() > 0 && refused["error"].dump().contains("filling in the form")) << refused.dump();
+    expect(ask(bo, {{"op", "desktop.input"}, {"window", first}, {"does", {{{"text", "e"}}}}})["exit"] != 0) << "and who does not say where may be anywhere in it";
+    expect(ask(ada, writes(first, 100, 50, "f"))["exit"] == 0);
+    expect(ask(ada, {{"op", "release"}, {"subject", "desktop"}, {"at", std::format("window/{}", first)}})["exit"] == 0);
+    expect(ask(bo, writes(first, 100, 50, "g"))["exit"] == 0);
+    expect(sooner([&] { return notes.told(&Program::text) == "acfg"; })) << notes.told(&Program::text);
+    // Dragged and scrolled; and what is no step is said before any is done.
+    expect(ask(bo, {{"op", "desktop.input"}, {"window", second}, {"does", {{{"point", {10, 10}}}, {{"drag", {90, 10}}}, {{"scroll", {0, 2}}}, {{"key", "Ctrl+A"}}}}})["steps"] == 4);
+    const auto clicks = mail.told(&Program::clicks);
+    const auto wrong = ask(bo, {{"op", "desktop.input"}, {"window", second}, {"does", {{{"point", {10, 10}}}, {{"press", "left"}}, {{"jump", 1}}}}});
+    expect(wrong["exit"] != 0 && wrong["error"].dump().contains("step 2") && mail.told(&Program::clicks) == clicks) << wrong.dump();
+    // The person presses in that window: it is theirs for a while.
+    table.person.clicks(table.person.windows().front().surface, facts.windows[1].surfaces[0].at.x + 50, facts.windows[1].surfaces[0].at.y + 50);
+    expect(sooner([&] { return mail.told(&Program::clicks) == clicks + 1; }));
+    const auto waits = ask(bo, writes(second, 20, 20, "h"));
+    expect(waits["exit"] != 0 && waits["held_by"] == "person" && waits["retry_after"].get<double>() > 0.5) << waits.dump();
+}};
+
 UTest Agent__APictureIsWhatAPersonSees{"Agent.APictureIsWhatAPersonSees", tag{"agent"}, [] {
     Table   table;
     Program notes{*table.desktop, "Notes", 0xffff0000};
@@ -201,7 +259,8 @@ UTest Agent__APictureIsWhatAPersonSees{"Agent.APictureIsWhatAPersonSees", tag{"a
     const auto part = table.desktop->picture(window.surfaces[0].at);
     expect(part.width == 300 && part.height == 200 && std::ranges::all_of(part.pixels, [](auto p) { return p == 0xffff0000; }));
     const auto picture = table.ask({{"op", "desktop.picture"}, {"window", window.id}});
-    expect(picture["width"] == 300 && picture["height"] == 226 && picture["base64"].get<std::string>().starts_with("iVBORw0KGgo")) << "with its title, as a PNG";
+    expect(picture["width"] == 300 && picture["height"] == 200 && picture["base64"].get<std::string>().starts_with("iVBORw0KGgo")) << "what it draws, as a PNG";
+    expect(picture["from"] == Json({0, 0}) && picture["scale"] == 1) << "whose places are those of `desktop.input`: " << picture["from"].dump();
 }};
 
 UTest Agent__WhoWaitsIsToldOfWhatIsOther{"Agent.WhoWaitsIsToldOfWhatIsOther", tag{"agent"}, [] {
@@ -607,9 +666,9 @@ UTest Agent__AQuestionIsSaidSoThatOneCanDecide{"Agent.AQuestionIsSaidSoThatOneCa
     expect(asked("other.thing", openas::Effect::external, R"({"op":"other.thing","of":"it"})", "fr").what.contains("\"of\":\"it\"")) << "what it has no words for is said as it was asked";
     // What is asked for is there to its end, on one line and in the order it is written.
     const auto hand = asked("desktop.input", openas::Effect::external, std::format(R"({{"op":"desktop.input","window":3,"does":[{{"point":[40,30.5]}},{{"press":"left","times":2}},{{"text":"{}\nend\u202e"}},{{"key":"Enter"}}]}})", std::string(400, 'a')), "en");
-    expect(hand.what.starts_with("Use “A letter” as your hand would: point at (40, 30.5), press the left button 2 times, write “aaa") && hand.what.ends_with(" end”, press Enter")) << hand.what;
+    expect(hand.what.starts_with("Work in “A letter” with its own pointer and keyboard: point at (40, 30.5), press the left button 2 times, write “aaa") && hand.what.ends_with(" end”, press Enter")) << hand.what;
     expect(!hand.what.contains('\n') && !hand.what.contains("\u202e") && odesk::agent::read_whole(hand)) << hand.what;
-    expect(asked("desktop.input", openas::Effect::external, R"({"op":"desktop.input","window":3,"does":[{"point":[4,3]},{"press":"right"},{"text":"你好"},{"key":"Ctrl+S"}]})", "zh_CN").what == "像你的手一样操作「A letter」：指到 (4, 3)，按右键，写入「你好」，按 Ctrl+S");
+    expect(asked("desktop.input", openas::Effect::external, R"({"op":"desktop.input","window":3,"does":[{"point":[4,3]},{"press":"right"},{"text":"你好"},{"key":"Ctrl+S"}]})", "zh_CN").what == "用它自己的指针和键盘操作「A letter」：指到 (4, 3)，按右键，写入「你好」，按 Ctrl+S");
     expect(!odesk::agent::read_whole(asked("desktop.input", openas::Effect::external, std::format(R"({{"op":"desktop.input","window":3,"does":[{{"text":"{}"}}]}})", std::string(4000, 'a')), "en")));
     // An application is asked about by what it is and who signed it, not by what somebody called the file.
     const odesk::agent::Offered notes{.name = "notes", .version = "0.2.0", .publisher = "3ee2a8a7283cb2fd728943", .digest = {}};
