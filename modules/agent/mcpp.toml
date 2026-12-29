@@ -31,5 +31,5 @@ programs = "directory"
 [dev-dependencies]
 osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "e4b10aaee173f34094cdded5b02b879be756f9f6" }
 nlohmann.json    = "3.12.0"
-openlifa.opendesk-conformance = { git = "https://github.com/openlifa/opendesk", rev = "c5113d6d5b2ac69a86d661b4863d7ad0997de561" }
+openlifa.opendesk-conformance = { git = "https://github.com/openlifa/opendesk", rev = "3d8e27dff6c0038cb987f9d983f909eb733e9af5" }
 mcpplibs.mtest   = "0.11.7"

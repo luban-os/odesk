@@ -25,14 +25,34 @@ There is one kind of agent; what sets one apart is what it was granted. Two posi
 | | Unasked | Says what others may |
 |---|---|---|
 | owner: the person, or an agent that is named | everything | of everybody |
-| admin | everything; may read what the person points at | of everybody but the owner and itself |
+| admin | everything; may read what the person points at | of the others, as far as the owner left it to them |
 | any other agent | up to its level: `observe` reads, `edit` (the default) does what can be taken back, `open` does everything; and what it was granted | of nobody |
 
 - What an agent may is changed while the desktop runs, and holds at once: `desktop.level`, `desktop.grant` (one operation, a place, a time) and `desktop.take_back`. Grants are written as openas writes them.
+- A grant is the owner's to give (openas 5.4). The admin gives what is of a kind the owner left to it, `reversible@desktop.*`; what cannot be taken back or reaches outside is left operation by operation. What else it asks for, and all of it once it has read what others wrote, is one question to the owner; the second time a kind is asked about, one of the answers leaves it to the admin. A grant ends when nobody used it for a week, and after ninety days at the longest.
 - What is beyond that the owner is asked about, or the admin in their stead; nobody answers their own question. A yes is for the request that was read, and for no other.
 - A program is asked in the agent's name and up to its level (`desktop.request`). What the program would not do unasked, the desktop asks about.
 - A question is drawn and heard by the core, over everything. Neither the interface nor a program can write, cover or press it. It says all of what is asked; one too long to be read whole is not put to the person, and whoever asked is told. One press stops every agent, and ends every yes that was not used yet.
 - What the person points at is told to nobody who does not ask; who asks gives a reason, is put on record, and the person sees it.
+
+## Several at one desktop
+
+Each who works here has a pointer, a keyboard and a clipboard of their own: the person by their devices, an agent by `desktop.input`. Windows, workspaces and the plane are everybody's.
+
+- **Two in two windows do not meet.** An agent works in the window it names, whether or not it is before others. The person's pointer, what they type to and what they copied are not touched; a window that an agent's act opens does not take their keyboard.
+- **A program knows one pointer.** So what one asks of it is done whole, and what several ask, one after another; nothing stays held between two requests. What several agents need for longer they `claim`: a window, or a part of it, by magent's book, as in Meng Studio. Through a program's own operations (`desktop.request`) several work in one window at once, held apart by the program.
+- **The person never waits.** A program they pressed in is theirs for two seconds, one they wrote in for ten; an agent is told in how long to ask again. Where they come to a window an agent is at work in, it lets go and is told so.
+- **Nothing is written by guess.** Text goes where the agent pressed; where another used the program since, it says where first. It waits a second at the most for a program that is about to want text.
+- **An agent's pointer is seen**, with its name and its colour; the core has where it is among the facts (`participants`), the interface draws it.
+
+## Several screens
+
+The screens lie beside one another as the person put them (`desktop.screen`), and touch. The first has the interface. In the workspace view each shows a workspace of its own; upon the plane there is one camera, and the plane goes on from one screen to the next.
+
+- Each is drawn by itself, at its own density and pace; one that is slow holds up no other. A window is as sharp as the screen that has the most of it.
+- A window carried over the edge goes into the workspace the other screen shows. A workspace that is asked for where another screen has it changes places with what this one showed.
+- A screen that is unplugged takes nothing with it: its workspace is a key away, and comes up there again when it is back.
+- What the desktop asks its person is seen on every one, and answered on any.
 
 ## The interface is plugins, changed as it runs
 

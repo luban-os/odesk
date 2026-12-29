@@ -173,7 +173,7 @@ bool stand(Desktop& desktop, WindowId window, std::string_view as) {
 }
 
 kernel::Card card() {
-    return {.name = "desktop", .interface_name = "opendesk.desktop@0.1", .capabilities = {.observation = true, .control = true},
+    return {.name = "desktop", .interface_name = "opendesk.desktop@0.2", .capabilities = {.observation = true, .control = true},
             .operations = desktop_catalog::catalog, .listing = desktop_catalog::listing, .guide = desktop_catalog::guide};
 }
 
@@ -901,7 +901,7 @@ std::optional<std::chrono::steady_clock::time_point> DesktopSubject::next() cons
 // ── the interface ──
 
 InterfaceSubject::InterfaceSubject(Desktop& desktop)
-    : Carded{{.name = "interface", .interface_name = "opendesk.interface@0.1", .capabilities = {.observation = false, .control = true}, .operations = interface_catalog::catalog,
+    : Carded{{.name = "interface", .interface_name = "opendesk.interface@0.2", .capabilities = {.observation = false, .control = true}, .operations = interface_catalog::catalog,
               .listing = interface_catalog::listing, .guide = interface_catalog::guide}},
       desktop_{desktop} {}
 std::uint64_t InterfaceSubject::state_hash() const { return 0; }
