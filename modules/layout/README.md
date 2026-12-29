@@ -27,4 +27,4 @@ import xdesk.layout;
 
 ## Test
 
-`tests/layout`, which also runs openwx's conformance cases against it: `mcpp test -p xdesk.xdesk-layout`.
+`tests/unit/test_xdesk_layout.cpp`, which also runs openwx's conformance cases against it: `mcpp test --workspace`.
