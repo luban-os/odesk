@@ -76,7 +76,7 @@ export default defineOps({
     {
       name: "desktop.state",
       effect: "read",
-      summary: "Everything on the desktop: the view, what is in `front`, the `current` workspace, the workspaces, the windows (number, title, program, workspace, place, how it stands), the programs and on whose behalf each runs, whether it is `dark`, whether agents are `stopped`, how many questions are `waiting`, what the person is asked to `look_at`, the `participants`: agents with a pointer of their own, where it is and what it does; `log`, the last request on record (`log` lists them), and `remarks`, another number whenever somebody left a remark or settled one (`annotations` lists them). With `since`, whether anything is other than at that version, and nothing more where it is not",
+      summary: "Everything on the desktop: the view, the `screens`, each where it lies beside the first and which workspace it shows, what is in `front`, the `current` workspace, the workspaces, the windows (number, title, program, workspace, place, how it stands), the programs and on whose behalf each runs, whether it is `dark`, whether agents are `stopped`, how many questions are `waiting`, what the person is asked to `look_at`, the `participants`: agents with a pointer of their own, where it is and what it does; `log`, the last request on record (`log` lists them), and `remarks`, another number whenever somebody left a remark or settled one (`annotations` lists them). With `since`, whether anything is other than at that version, and nothing more where it is not",
       params: [{ name: "since", type: "integer", doc: "a `version` an answer gave", optional: true }],
       result: "json",
       cost: "instant",
@@ -130,7 +130,8 @@ export default defineOps({
       summary: "What a person sees now, as a PNG (base64): the whole desktop, or a rectangle of the screen; or a window alone with what it has open, whatever lies before it. A pixel divided by `scale`, and `from` added, is a place of `desktop.input` in it",
       params: [
         { name: "window", type: "integer", doc: "this window alone", optional: true },
-        { name: "region", type: "json", doc: "[x, y, width, height] of the screen, logical pixels", optional: true },
+        { name: "region", type: "json", doc: "[x, y, width, height] of a screen, logical pixels", optional: true },
+        { name: "screen", type: "integer", doc: "all of this one, by its number in `screens` of desktop.state (none: the first)", optional: true },
       ],
       result: "json",
       cost: "bounded",
@@ -203,12 +204,29 @@ export default defineOps({
     {
       name: "desktop.show",
       effect: "reversible",
-      summary: "A workspace fills the screen; made where there is none of this number",
-      params: [{ name: "workspace", type: "integer", doc: "1 to 9" }],
+      summary: "A workspace fills a screen; made where there is none of this number. One that another screen shows changes places with what this one showed",
+      params: [
+        { name: "workspace", type: "integer", doc: "1 to 9" },
+        { name: "screen", type: "integer", doc: "which one, by its number in `screens` of desktop.state (none: the first)", optional: true },
+      ],
       result: "json",
       cost: "instant",
       undo: "the answer's `undo`: what was shown before",
       examples: [{ op: "desktop.show", workspace: 2 }],
+    },
+    {
+      name: "desktop.screen",
+      effect: "reversible",
+      summary: "Where a screen lies beside the others, as they stand before the person: a pointer goes from one to the next where they touch. Or which is the `first`, that has the desktop's interface; places everywhere are from its top left",
+      params: [
+        { name: "screen", type: "integer", doc: "its number in `screens` of desktop.state" },
+        { name: "at", type: "json", doc: "[x, y] of its top left, logical pixels; it goes no further than so that the screens touch and none lies over another", optional: true },
+        { name: "first", type: "boolean", doc: "it is the first from now on", optional: true },
+      ],
+      result: "json",
+      cost: "instant",
+      undo: "the answer's `undo`: where it was, or which was the first",
+      examples: [{ op: "desktop.screen", screen: 4, at: [-960, 0] }, { op: "desktop.screen", screen: 4, first: true }],
     },
     {
       name: "desktop.overview",

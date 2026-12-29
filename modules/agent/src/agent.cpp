@@ -43,8 +43,8 @@ const Facts::Program* program_of(const Facts& facts, std::uint64_t run) {
 
 std::string json(const Facts& facts, const Window& w) {
     const auto* const program = program_of(facts, w.run);
-    std::string out = std::format(R"({{"window":{},"title":{},"content":"title","program":{},"run":{},"workspace":{},"at":{},"as":"{}","shown":{},"focused":{}{})", w.id, json_text(w.title),
-                                  json_text(program ? program->name : ""), w.run, w.workspace, rect(w.at), stands(w), w.shown, w.focused, w.held ? R"(,"held":true)" : "");
+    std::string out = std::format(R"({{"window":{},"title":{},"content":"title","program":{},"run":{},"workspace":{},"screen":{},"at":{},"as":"{}","shown":{},"focused":{}{})", w.id, json_text(w.title),
+                                  json_text(program ? program->name : ""), w.run, w.workspace, w.screen, rect(w.at), stands(w), w.shown, w.focused, w.held ? R"(,"held":true)" : "");
     // What lies upon it, where there is anything: a dialog, a menu.
     if (w.surfaces.size() > 1)
         out += std::format(R"(,"upon":{})", listed(w.surfaces | std::views::drop(1), [](const Facts::Surface& s) {
@@ -60,7 +60,11 @@ std::string json(const Facts& facts) {
     const auto        current = std::ranges::find(facts.workspaces, true, &Facts::Workspace::current);
     const auto        front = std::ranges::find(facts.windows, true, &Window::focused);
     const auto* const program = front == facts.windows.end() ? nullptr : program_of(facts, front->run);
-    return std::format(R"({{"version":{},"view":"{}","screen":[{},{}],"camera":[{},{},{}],"current":{},"front":{},"trusted":{},"dark":{},"stopped":{},"waiting":{},"log":{},"remarks":{},"look_at":{},"participants":{},"workspaces":{},"windows":{},"programs":{},"places":{}}})", facts.version, facts.view, number(facts.screen.width), number(facts.screen.height), number(facts.camera.at.x),
+    return std::format(R"({{"version":{},"view":"{}","screen":[{},{}],"screens":{},"camera":[{},{},{}],"current":{},"front":{},"trusted":{},"dark":{},"stopped":{},"waiting":{},"log":{},"remarks":{},"look_at":{},"participants":{},"workspaces":{},"windows":{},"programs":{},"places":{}}})", facts.version, facts.view, number(facts.screen.width), number(facts.screen.height),
+                       listed(facts.screens, [](const Facts::Screen& s) {
+                           return std::format(R"({{"screen":{},"name":{},"id":{},"at":{},"density":{},"refresh":{},"workspace":{}}})", s.number, json_text(s.name), json_text(s.id), rect(s.at), number(s.density), number(s.refresh), s.workspace);
+                       }),
+                       number(facts.camera.at.x),
                        number(facts.camera.at.y), number(facts.camera.zoom), current == facts.workspaces.end() ? 0 : current->id,
                        front == facts.windows.end() ? R"({"window":0,"title":"","program":""})"
                                                     : std::format(R"({{"window":{},"title":{},"content":"title","program":{}}})", front->id, json_text(front->title), json_text(program ? program->name : "")),
@@ -72,7 +76,7 @@ std::string json(const Facts& facts) {
                            return std::format(R"({{"who":{},"at":[{},{}],"window":{},"does":{},"steps":{}}})", json_text(p.who), number(p.x), number(p.y), p.window, p.does.empty() ? "null" : json_text(p.does), p.acts);
                        }),
                        listed(facts.workspaces, [](const Facts::Workspace& w) {
-                           return std::format(R"({{"workspace":{},"name":{},"rule":"{}","windows":{},"at":{},"current":{}}})", w.id, json_text(w.name), w.rule, w.windows, rect(w.at), w.current);
+                           return std::format(R"({{"workspace":{},"name":{},"rule":"{}","windows":{},"at":{},"current":{},"screen":{}}})", w.id, json_text(w.name), w.rule, w.windows, rect(w.at), w.current, w.screen);
                        }),
                        listed(facts.windows, [&](const Window& w) { return json(facts, w); }),
                        listed(facts.programs, [](const Facts::Program& p) {
@@ -404,8 +408,12 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
             const auto left = std::ranges::min(window->surfaces, {}, [](const auto& s) { return s.at.x; }).at.x, top = std::ranges::min(window->surfaces, {}, [](const auto& s) { return s.at.y; }).at.y;
             double     right = 0, bottom = 0;
             for (const auto& s : window->surfaces) right = std::max(right, s.at.x + s.at.width), bottom = std::max(bottom, s.at.y + s.at.height);
-            const auto from_x = std::max(0.0, left), from_y = std::max(0.0, top);
-            region = layout::Rect{from_x, from_y, std::min(right, facts.screen.width) - from_x, std::min(bottom, facts.screen.height) - from_y};
+            region = layout::Rect{left, top, right - left, bottom - top};
+        }
+        if (const auto one = request["screen"]) {
+            const auto of = std::ranges::find(facts.screens, static_cast<std::uint32_t>(one.integer().value_or(0)), &Facts::Screen::number);
+            if (of == facts.screens.end()) return wrong("`screen` is the number of one in `screens` of desktop.state");
+            region = of->at;
         }
         if (const auto given = request["region"]) {
             const auto four = numbers(given, 4);
@@ -456,9 +464,24 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
     }
     if (operation == "desktop.show") {
         const auto to = request["workspace"].integer();
+        const auto on = request["screen"].integer().value_or(0);
+        const auto screen = std::ranges::find(facts.screens, static_cast<std::uint32_t>(on), &Facts::Screen::number);
+        if (on != 0 && screen == facts.screens.end()) return wrong("`screen` is the number of one in `screens` of desktop.state");
         desktop_.step_back(false);
-        if (!to || !desktop_.show(static_cast<int>(std::clamp<std::int64_t>(*to, 0, 1000)))) return wrong("a workspace is 1 to 9");
-        return done("", "shows", std::format("{}", *to), looks_again(facts));
+        if (!to || !desktop_.show(static_cast<int>(std::clamp<std::int64_t>(*to, 0, 1000)), static_cast<std::uint32_t>(on))) return wrong("a workspace is 1 to 9");
+        return done("", "shows", std::format("{}", *to), on == 0 || screen == facts.screens.begin() ? looks_again(facts) : std::format(R"({{"op":"desktop.show","workspace":{},"screen":{}}})", screen->workspace, on));
+    }
+    if (operation == "desktop.screen") {
+        const auto screen = std::ranges::find(facts.screens, static_cast<std::uint32_t>(request["screen"].integer().value_or(0)), &Facts::Screen::number);
+        const auto at = numbers(request["at"], 2);
+        const bool first = request["first"].boolean().value_or(false);
+        if (screen == facts.screens.end()) return wrong("`screen` is the number of one in `screens` of desktop.state");
+        if ((request["at"] && !at) || (!at && !first)) return wrong("`at` is [x, y], where its top left lies beside the first; or `first` is true");
+        const auto& was = facts.screens.front();
+        const auto  back = first && screen != facts.screens.begin() ? std::format(R"({{"op":"desktop.screen","screen":{},"first":true}})", was.number)
+                                                                    : std::format(R"({{"op":"desktop.screen","screen":{},"at":[{},{}]}})", screen->number, number(screen->at.x), number(screen->at.y));
+        desktop_.put_screen(screen->number, at ? std::optional(layout::Point{(*at)[0], (*at)[1]}) : std::nullopt, first);
+        return done(std::format("screen/{}", screen->number), first ? "first" : "at", first ? "true" : std::format("[{},{}]", (*at)[0], (*at)[1]), back);
     }
     if (operation == "desktop.overview") {
         if (const auto camera = request["camera"]) {

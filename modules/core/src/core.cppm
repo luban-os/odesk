@@ -44,7 +44,8 @@ struct Facts {
         std::uint64_t run { 0 };                      // the number `admit` answered
         std::string   title;
         int           workspace { 0 };                // 0: free on the plane
-        layout::Rect  at;                             // upon the screen, its title with it, in logical pixels
+        std::uint32_t screen { 0 };                   // that has the most of it, while it is shown
+        layout::Rect  at;                             // among the screens, its title with it, in logical pixels
         std::uint32_t width { 0 }, height { 0 };      // of what the program draws, logical
         bool          shown { false }, focused { false }, floating { false }, maximized { false }, fullscreen { false }, put_away { false };
         bool          held { false };                 // in a person's hand: it goes with it
@@ -57,6 +58,16 @@ struct Facts {
         layout::Rect at;                              // upon the screen
         std::size_t  windows { 0 };
         bool         current { false };
+        std::uint32_t screen { 0 };                   // that shows it, in the workspace view
+    };
+    // One of the screens. Places are in logical pixels from the top left of the first, which has the desktop's interface; the
+    // others lie beside it, and each has its own density and pace.
+    struct Screen {
+        std::uint32_t number { 0 };
+        std::string   id, name;                       // by which it is known again when it comes back; and for a person
+        layout::Rect  at;
+        double        density { 1 }, refresh { 0 };   // device pixels for a logical one; pictures a second
+        int           workspace { 0 };                // the one it shows, in the workspace view
     };
     struct Program {
         std::uint64_t run { 0 };
@@ -89,7 +100,8 @@ struct Facts {
     std::uint64_t          version { 0 };             // another whenever anything here is
     std::string            view;                      // "workspace" or "wuxian"
     layout::Camera         camera;
-    layout::Size           screen;                    // logical pixels
+    layout::Size           screen;                    // the first, logical pixels
+    std::vector<Screen>    screens;
     layout::Rect           trusted;                   // what the desktop keeps of it for what it says itself: nobody else draws there
     bool                   dark { false };            // how the person has it: light letters upon dark
     bool                   stopped { false };         // the agents are, by the person
@@ -182,6 +194,9 @@ public:
     struct Options {
         std::string     title { "odesk" };            // where it is itself a window
         std::uint32_t   width { 1280 }, height { 800 };
+        std::uint32_t   screens { 1 };                // windows, each a screen of it
+        std::map<std::string, layout::Point> screens_at;    // where the person put them, by their id, and which is the first
+        std::string     first_screen;
         layout::Options layout;
         Writes          writes;                       // none: small Latin letters
         Style           style;
@@ -221,12 +236,13 @@ public:
     Facts         facts() const;
     std::uint64_t version() const;
 
-    // What there is to be seen now, or a part of it (logical pixels of the screen): blue, green, red, opacity, device pixels.
+    // What there is to be seen now upon the first screen, or in a part of one (logical pixels): blue, green, red, opacity, device
+    // pixels.
     struct Picture {
         std::vector<std::uint32_t> pixels;
         std::int32_t               width { 0 }, height { 0 };
     };
-    // `window`: of this one alone, and what lies upon it; nothing of others that are before it.
+    // `window`: of this one alone, and what lies upon it; nothing of others that are before it, and all of it where a screen ends.
     Picture picture(std::optional<layout::Rect> of = std::nullopt, WindowId window = 0);
 
     // What can be asked of it; false where there is no such window, or it would change nothing.
@@ -237,7 +253,12 @@ public:
     bool place(WindowId window, const layout::Rect& at);    // its title with it; false for one that a workspace arranges
     bool maximize(WindowId window, bool on);
     bool fullscreen(WindowId window, bool on);
-    bool show(int workspace);                         // made, where there is none of this number
+    // Made, where there is none of this number. `screen`: on which, the first where none is said; what that showed before goes
+    // to the one that had it.
+    bool show(int workspace, std::uint32_t screen = 0);
+    // Where a screen lies among the others, its top left; so that they touch and none lies over another it may go a little
+    // further. Or it is the first from now on, which has the desktop's interface.
+    bool put_screen(std::uint32_t screen, std::optional<layout::Point> at, bool first = false);
     bool step_back(bool wuxian);                      // the whole plane, or one workspace
     bool show_all();                                  // the whole plane, as far off as everything upon it needs
     bool look(const layout::Camera& camera);

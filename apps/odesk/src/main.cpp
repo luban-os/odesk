@@ -78,6 +78,7 @@ mcpplibs::cmdline::App desktop_words() {
     return App("odesk")
         .description("A desktop for people and agents: several programs upon one plane. `odesk run PROGRAM` starts one upon it; every operation of `odesk describe desktop` is a command of the one that runs")
         .option(Option("monitors").help("a screen of the machine's own, where no other system shows windows"))
+        .option(Option("screens").takes_value().value_name("NUMBER").help("so many windows, each a screen of this desktop, where another system shows windows (1)"))
         .option(Option("agent").takes_value().multiple().value_name("NAME[=LEVEL]").help("an agent that works at this desktop: it asks and its programs come in by this name; how far it goes unasked, where that is not `--level`"))
         .option(Option("admin").takes_value().value_name("NAME").help("the agent that looks after this desktop: all but what is its owner's, and what the others may is its to say"))
         .option(Option("admin-gives").takes_value().multiple().value_name("EFFECT@OPERATION").help("what the admin may let the others without asking its owner, `reversible@desktop.*`; what is not taken back or reaches outside, operation by operation (none: the owner says so as it is asked)"))
@@ -132,6 +133,42 @@ private:
     std::vector<std::chrono::steady_clock::time_point> ends_;
 };
 
+// Where the person put the screens beside one another, and which is the first: kept with what else is theirs.
+class Screens {
+public:
+    explicit Screens(std::filesystem::path file) : file_{std::move(file)} {
+        std::ifstream in{file_, std::ios::binary};
+        const auto    kept = nlohmann::json::parse(in, nullptr, false);
+        if (!kept.is_object()) return;
+        if (const auto it = kept.find("first"); it != kept.end() && it->is_string()) first = *it;
+        if (const auto it = kept.find("at"); it != kept.end() && it->is_object())
+            for (const auto& [id, place] : it->items())
+                if (place.is_array() && place.size() == 2 && place[0].is_number() && place[1].is_number()) at[id] = {place[0].get<double>(), place[1].get<double>()};
+    }
+    // As they lie now, where there are several.
+    void look(const odesk::Desktop& desktop) {
+        if (file_.empty() || desktop.version() == version_) return;
+        const auto facts = desktop.facts();
+        version_ = facts.version;
+        if (facts.screens.size() < 2) return;
+        auto now = at;
+        for (const auto& each : facts.screens) now[each.id] = {each.at.x, each.at.y};
+        if (now == at && first == facts.screens.front().id) return;
+        at = std::move(now), first = facts.screens.front().id;
+        nlohmann::json out{{"first", first}, {"at", nlohmann::json::object()}};
+        for (const auto& [id, place] : at) out["at"][id] = {place.x, place.y};
+        std::error_code failed;
+        std::filesystem::create_directories(file_.parent_path(), failed);
+        std::ofstream{file_, std::ios::binary} << out.dump(2) << "\n";
+    }
+    std::map<std::string, odesk::layout::Point> at;
+    std::string                                 first;
+
+private:
+    std::filesystem::path file_;
+    std::uint64_t         version_ { 0 };
+};
+
 int desktop(int count, char** given) {
     const auto parsed = desktop_words().parse(count, given);
     if (!parsed) return parsed.error().is_error() ? refuses(parsed.error().message, 2) : 0;
@@ -145,6 +182,14 @@ int desktop(int count, char** given) {
         const auto known = openwx::rule_named(*rule);
         if (!known) return refuses(std::format("there is no rule `{}`: `tile` or `stack`", *rule), 2);
         options.layout.rule = *known;
+    }
+    const auto data = os::dirs::data();
+    Screens    screens{data ? *data / "odesk" / "screens.json" : std::filesystem::path{}};
+    options.screens_at = screens.at, options.first_screen = screens.first;
+    if (const auto many = said.value("screens")) {
+        std::uint32_t number = 0;
+        if (const auto read = std::from_chars(many->data(), many->data() + many->size(), number); read.ec != std::errc{} || number < 1 || number > 8) return refuses("`--screens` is 1 to 8 windows", 2);
+        options.screens = number;
     }
     const auto level = meng::agent::control::parse_level(said.value("level").value_or("edit"));
     if (!level) return refuses("a level is `observe`, `propose`, `edit` or `open`", 2);
@@ -213,7 +258,7 @@ int desktop(int count, char** given) {
             if (const auto started = served.back()->start(); !started) return refuses(started.error());
             std::filesystem::path own;
             if (const auto given = said.value("own")) own = *given == "none" ? std::filesystem::path{} : std::filesystem::absolute(os::fs::from_utf8(*given), failed);
-            else if (const auto data = os::dirs::data()) own = *data / "odesk" / "interface";
+            else if (data) own = *data / "odesk" / "interface";
             interface = std::make_unique<Interface>(program, std::move(own), os::fs::utf8(at), endpoint);
         }
     }
@@ -226,6 +271,7 @@ int desktop(int count, char** given) {
             if (const auto due = each->next(); due && (!next || *due < *next)) next = due;
         }
         if (const auto due = oversight.look(); due && (!next || *due < *next)) next = due;
+        screens.look(desktop);
     }
 }
 

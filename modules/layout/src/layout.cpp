@@ -251,7 +251,7 @@ Flow Layout::flow() const { return cur_().meta.flow; }
 // (design 2026-10-20 WuXian §3.9) -- one made on purpose, named or that held
 // a window stays.
 void Layout::forget_implicit_(int leaving) {
-    if (leaving == current_ || spaces_.size() <= 1) return;
+    if (leaving == current_ || spaces_.size() <= 1 || std::ranges::contains(beside_, leaving)) return;
     const auto* s = space_(leaving);
     if (s && s->implicit && s->meta.name.empty() && s->windows.empty() && !s->had_windows)
         std::erase_if(spaces_, [&](const Space& o) { return o.meta.id == leaving; });
@@ -481,7 +481,10 @@ void Layout::focus(Id id) {
     // The workspace view stays on its workspace: another's window is the one
     // it gives the focus to when it is shown. In the WuXian view the
     // workspace of the window focused is the current one.
-    if (view_ == View::workspace && current_ != s->meta.id) return;
+    if (view_ == View::workspace && current_ != s->meta.id) {
+        if (std::ranges::contains(beside_, s->meta.id)) focus_ = id;
+        return;
+    }
     focus_ = id;
     if (current_ != s->meta.id) {
         const int leaving = current_;
@@ -494,7 +497,7 @@ void Layout::focus(Id id) {
 std::optional<Id> Layout::focused() const {
     if (focus_ && contains(*focus_)) {
         if (view_ == View::wuxian) return focus_;
-        if (sticky(*focus_) || (space_of_(*focus_) && space_of_(*focus_)->meta.id == current_)) return focus_;
+        if (const auto* s = space_of_(*focus_); sticky(*focus_) || (s && (s->meta.id == current_ || std::ranges::contains(beside_, s->meta.id)))) return focus_;
     }
     return cur_().focus;
 }
