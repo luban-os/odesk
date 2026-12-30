@@ -140,7 +140,10 @@ struct Interface::State {
             if (std::ranges::equal(model.rows(), rows, [](const Row& one, const Row& other) { return one.key == other.key && one.fields == other.fields; })) continue;
             omui::batch([&] {
                 model.clear();
-                if (const auto kept = model.push(rows); !kept) troubles.push_back(std::format("`{}`: {}", name, kept.error().text()));
+                if (const auto kept = model.push(rows); !kept) {
+                    troubles.push_back(std::format("`{}`: {}", name, kept.error().text()));
+                    std::println(std::cerr, "odesk-shell: {}", troubles.back());    // said when it happens: an empty list alone tells nobody
+                }
             });
         }
     }
@@ -368,11 +371,15 @@ struct Interface::State {
             if (ways.moving(ctx.services.now().count())) ctx.services.invalidate_paint(ctx.node);
         }});
     }
-    // The keys the desktop leaves to its interface: Super and the space bar, which has it typed to, open what finds, or shut it.
+    // The keys the desktop leaves to its interface: Super and the space bar, which has it typed to, open what finds, or shut it;
+    // Escape shuts whatever is open, where nothing in it has a use of its own for the key.
     void takes_keys() {
-        omui::palette::command_set("keys").add({.id = "find", .source = "interface", .operation = "interface.open", .title = "find", .keywords = {}, .params = {}, .effect = omui::Effect::reversible},
-                                               [this](const omui::palette::Call&) -> omui::palette::Outcome { return opens("find"), omui::palette::Outcome{}; });
-        if (auto& keys = omui::palette::keymap("desktop"); keys.bindings().empty()) (void)keys.add("Super+Space", "find");
+        auto& does = omui::palette::command_set("keys");
+        does.add({.id = "find", .source = "interface", .operation = "interface.open", .title = "find", .keywords = {}, .params = {}, .effect = omui::Effect::reversible},
+                 [this](const omui::palette::Call&) -> omui::palette::Outcome { return opens("find"), omui::palette::Outcome{}; });
+        does.add({.id = "close", .source = "interface", .operation = "interface.close", .title = "close", .keywords = {}, .params = {}, .effect = omui::Effect::reversible},
+                 [this](const omui::palette::Call&) -> omui::palette::Outcome { return opens({}), omui::palette::Outcome{}; });
+        if (auto& keys = omui::palette::keymap("desktop"); keys.bindings().empty()) (void)keys.add("Super+Space", "find"), (void)keys.add("Escape", "close");
     }
     Element upper() {
         return omui::command_keys({.id = "over.keys", .keymap = "desktop", .set = "keys", .width = kWhole, .height = kWhole}, {layers()});
@@ -593,6 +600,8 @@ struct Interface::State {
             const bool from_now = !done.empty() || first_read;           // what was done before it came is not shown again
             first_read = true;
             for (Value each : *all->list()) {
+                // A reading asked while another was under way brings the same ones again: each is taken once.
+                if (!done.empty() && number_of(each, "number") <= number_of(done.back(), "number")) continue;
                 each.set("when", time_text(number_of(each, "at")));
                 if (from_now) seen_done(each);
                 done.push_back(std::move(each));
