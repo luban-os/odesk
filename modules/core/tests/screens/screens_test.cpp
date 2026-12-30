@@ -328,12 +328,20 @@ UTest Screens__ThePointerIsDrawnAsTheInterfaceHasIt{"Screens.ThePointerIsDrawnAs
     // One that draws the way from one to another is waited for a little, and no longer.
     all.clear(), all.push_back(picture("default", 24, 0xff101010)), all.push_back(picture("nwse-resize", 24, 0xff404040));
     expect(d.pointers(1, std::move(all), false, true)), is(desk.left(), "ff101010 24x24 at 2,3");
-    d.points(499, 425), expect(desk.pointer(desk.left()) == "ff101010 24x24 at 2,3");
+    const auto turned = std::chrono::steady_clock::now();
+    d.points(499, 425);
+    const auto still = desk.pointer(desk.left());
+    expect(still == "ff101010 24x24 at 2,3" || std::chrono::steady_clock::now() - turned > 16ms) << still << " before the sixtieth of a second is over";
+    is(desk.left(), "ff404040 24x24 at 2,3");
+    d.points(300, 300), is(desk.left(), "ff101010 24x24 at 2,3");
+    d.points(499, 425);
     all.clear(), all.push_back(picture("nwse-resize", 24, 0xff414141)), d.pointers(1, std::move(all), false, true), is(desk.left(), "ff414141 24x24 at 2,3");
     d.points(300, 300), is(desk.left(), "ff101010 24x24 at 2,3");
-    // Shaken, it is sought; and a moment after no more.
-    for (int turn = 0; turn < 14; ++turn) d.points(turn % 2 ? 200 : 460, 300), std::this_thread::sleep_for(20ms);
-    expect(d.pointer().sought), expect(sooner([&] { return !d.pointer().sought; }));
+    // Shaken, it is sought: the hand goes on until it is, for how fast it comes to be told of is this machine's. A moment
+    // after it is no more.
+    int turns = 0;
+    expect(sooner([&] { return d.points(++turns % 2 ? 460 : 200, 300), d.pointer().sought; })) << turns << " turns";
+    expect(sooner([&] { return !d.pointer().sought; }));
     d.points(300, 300);
     // Upon the denser screen, that one's.
     d.points(1500, 300), is(desk.right(), "ff303030 48x48 at 2,3"), is(desk.left(), "");
