@@ -396,6 +396,30 @@ UTest Agent__AnInterfaceSaysWhereWindowsAre{"Agent.AnInterfaceSaysWhereWindowsAr
     expect(sooner([&] { return table.desktop->picture(odesk::layout::Rect{2, 2, 4, 4}).pixels[0] == 0xff102030u; })) << std::format("{:x}", table.desktop->picture(odesk::layout::Rect{2, 2, 4, 4}).pixels[0]);
 }};
 
+UTest Agent__AnInterfaceDrawsThePointer{"Agent.AnInterfaceDrawsThePointer", tag{"agent"}, [] {
+    Table table;
+    expect(table.ask({{"op", "interface.pointer"}})["exit"] != 0) << "what the person points with is no agent's to follow";
+    odesk::agent::InterfaceSubject own{*table.desktop};
+    table.session = std::make_unique<meng::agent::SubjectSession>(std::vector<meng::agent::Subject*>{table.subject.get(), &own}, meng::agent::SessionOptions{});
+    table.desktop->points(40, 50);
+    const auto now = table.ask({{"op", "interface.pointer"}});
+    expect(now["name"] == "default" && now["pressed"] == false && now["at"] == Json::array({40, 50}) && now["scale"] == 1) << now.dump();
+    // It waits for the next one, or for as long as it is let.
+    expect(table.ask({{"op", "interface.pointer"}, {"since", now["version"]}, {"most", 0}})["version"] == now["version"]);
+    std::jthread moves{[&] { std::this_thread::sleep_for(50ms), table.desktop->points(60, 50); }};
+    const auto next = table.ask({{"op", "interface.pointer"}, {"since", now["version"]}, {"most", 0.2}});
+    expect(next["version"] == now["version"]) << "it is the same one elsewhere" << next.dump();
+    std::jthread more{[&] { std::this_thread::sleep_for(50ms), table.desktop->points(80, 50); }};
+    const auto then = table.ask({{"op", "interface.pointer"}, {"since", table.desktop->pointer().moved}, {"places", true}, {"most", 10}});
+    expect(then["at"] == Json::array({80, 50}) && then["name"] == "default") << then.dump();
+    const auto given = [&](Json picture) { return table.ask({{"op", "interface.pointers"}, {"scale", 1}, {"pictures", Json::array({std::move(picture)})}, {"whole", true}})["exit"] == 0; };
+    expect(given({{"name", "text"}, {"size", {1, 2}}, {"hot", {0, 1}}, {"base64", "AAAA/wAAAP8="}}));
+    expect(!given({{"name", "text"}, {"size", {2, 2}}, {"hot", {0, 1}}, {"base64", "AAAA/wAAAP8="}})) << "as many bytes as it says";
+    expect(!given({{"name", "text"}, {"size", {1, 2}}, {"hot", {1, 1}}, {"base64", "AAAA/wAAAP8="}}));
+    expect(!given({{"name", "text"}, {"size", {1, 2}}, {"hot", {0, 1}}, {"base64", "?"}}));
+    expect(table.ask({{"op", "interface.pointers"}, {"scale", 1}, {"pictures", Json::array()}, {"whole", true}})["exit"] == 0);
+}};
+
 UTest Agent__ThePersonIsAskedAndStopsThem{"Agent.ThePersonIsAskedAndStopsThem", tag{"agent"}, [] {
     using odesk::agent::Position;
     using odesk::Said;
@@ -759,7 +783,7 @@ UTest Agent__AQuestionIsSaidSoThatOneCanDecide{"Agent.AQuestionIsSaidSoThatOneCa
     const auto install = odesk::agent::question_of(asked("desktop.install", openas::Effect::reversible, R"({"op":"desktop.install","file":"holiday.bundle"})", "en"), notes, "en");
     expect(install.what == "Install the application notes 0.2.0" && install.why.contains("Signed by 3ee2a8a7283cb2fd\n") && install.why.contains("holiday.bundle")) << install.what << install.why;
     // What is asked of the interface is said by its parts, not by files.
-    const auto bar = asked("desktop.request", openas::Effect::reversible, R"({"op":"desktop.request","says":{"op":"plugin.edit","files":{"bar/ui/bar.view.xdef.ts":"…","bar/bar.app.xdef.ts":"…","find/ui/find.view.xdef.ts":"…"},"why":"the time at the left"}})", "en");
+    const auto bar = asked("desktop.request", openas::Effect::reversible, R"({"op":"desktop.request","says":{"op":"plugin.edit","files":{"bar/ui/bar.ts":"…","bar/bar.app.xdef.ts":"…","find/ui/find.ts":"…"},"why":"the time at the left"}})", "en");
     expect(bar.what == "Change the desktop's interface: bar, find" && bar.why.contains("the time at the left")) << bar.what << bar.why;
     expect(asked("desktop.request", openas::Effect::reversible, R"({"op":"desktop.request","says":{"op":"plugin.history.revert","to":"shipped"}})", "zh").what == "把桌面换回 shipped 时的样子");
     // Every operation that a person may be asked about has words in every language there are.

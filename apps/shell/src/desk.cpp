@@ -33,12 +33,13 @@ Answer answer_of(std::span<const std::string> records) {
 
 class Running final : public Desk {
 public:
-    Running(std::unique_ptr<meng::agent::Session> hears, std::unique_ptr<meng::agent::Session> asks, Home home) : home_{std::move(home)} {
+    Running(std::unique_ptr<meng::agent::Session> hears, std::unique_ptr<meng::agent::Session> asks, std::unique_ptr<meng::agent::Session> follows, Home home) : home_{std::move(home)} {
         hears_ = std::jthread{[this, session = std::shared_ptr{std::move(hears)}](std::stop_token ends) { hears_all(*session, ends); }};
         asks_ = std::jthread{[this, session = std::shared_ptr{std::move(asks)}](std::stop_token ends) { asks_all(*session, ends); }};
+        follows_ = std::jthread{[this, session = std::shared_ptr{std::move(follows)}](std::stop_token ends) { follows_all(*session, ends); }};
     }
     ~Running() override {
-        hears_.request_stop(), asks_.request_stop();
+        hears_.request_stop(), asks_.request_stop(), follows_.request_stop();
         rung_.notify_all();
     }
     void ask(std::string line, std::function<void(const Answer&)> then) override {
@@ -54,6 +55,14 @@ public:
         {
             const std::lock_guard held{mutex_};
             drawn_ = line + "]}";
+        }
+        rung_.notify_all();
+    }
+
+    void follow_pointer(bool places) override {
+        {
+            const std::lock_guard held{mutex_};
+            follow_ = places ? 2 : 1;
         }
         rung_.notify_all();
     }
@@ -79,6 +88,37 @@ private:
             home_.run([home = home_, facts = *std::move(facts)]() mutable { home.told(std::move(facts)); });
         }
     }
+    void follows_all(meng::agent::Session& session, std::stop_token ends) {
+        std::uint64_t version = 0;
+        int           by = 0;
+        while (!ends.stop_requested()) {
+            {
+                std::unique_lock held{mutex_};
+                rung_.wait(held, [&] { return ends.stop_requested() || follow_; });
+                if (ends.stop_requested()) return;
+                if (std::exchange(by, follow_) != follow_) version = 0;
+            }
+            auto       all = std::make_shared<std::vector<std::string>>();
+            const auto over = [&] { return !all->empty() && all->back().contains(R"("kind":"result")"); };
+            session.request(std::format(R"({{"op":"interface.pointer","most":60,"places":{}{}}})", by == 2, version ? std::format(R"(,"since":{})", version) : std::string{}), [all](std::string_view line) { all->emplace_back(line); });
+            while (!over() && !ends.stop_requested()) session.poll();
+            const auto said = over() ? answer_of(*all) : Answer{};
+            const auto* const next = said.data.get("version");
+            if (!said.done || !next) return;                               // the one that hears says what is wrong
+            if (std::exchange(version, static_cast<std::uint64_t>(next->as_int())) == version) continue;
+            const std::lock_guard held{mutex_};
+            if (std::exchange(pointer_, pointer_of(said.data))) continue;  // one that was not taken yet: this one instead
+            home_.run([this, alive = std::weak_ptr(alive_), home = home_] {
+                if (alive.expired()) return;
+                std::optional<PointerNow> now;
+                {
+                    const std::lock_guard held{mutex_};
+                    now = std::exchange(pointer_, std::nullopt);
+                }
+                if (now && home.pointer) home.pointer(*std::move(now));
+            });
+        }
+    }
     void asks_all(meng::agent::Session& session, std::stop_token ends) {
         while (true) {
             Line one;
@@ -100,7 +140,10 @@ private:
     std::condition_variable    rung_;
     std::deque<Line>           lines_;
     std::optional<std::string> drawn_;
-    std::jthread               hears_, asks_;
+    int                        follow_ { 0 };                              // 1: what the pointer is, 2: and where
+    std::optional<PointerNow>  pointer_;                                   // the last there is, until it is taken
+    std::shared_ptr<int>       alive_ { std::make_shared<int>(0) };        // what was sent home before the end finds nobody
+    std::jthread               hears_, asks_, follows_;
 };
 
 }  // namespace
@@ -120,12 +163,23 @@ std::optional<Facts> facts_of(omui::Value state) {
     return out;
 }
 
+PointerNow pointer_of(const omui::Value& answer) {
+    const auto text = [&](std::string_view key) { const auto* const one = answer.get(key); return one ? std::string(one->as_string()) : std::string{}; };
+    const auto is = [&](std::string_view key) { const auto* const one = answer.get(key); return one && one->as_bool(); };
+    const auto* const scale = answer.get("scale");
+    const auto* const at = answer.get("at");
+    const bool        there = at && at->list() && at->list()->size() == 2;
+    return {.name = text("name"), .pressed = is("pressed"), .sought = is("sought"), .scale = scale ? scale->as_double() : 1, .x = there ? (*at->list())[0].as_double() : 0, .y = there ? (*at->list())[1].as_double() : 0};
+}
+
 std::expected<std::unique_ptr<Desk>, std::string> desk_at(std::string endpoint, Home home) {
     auto hears = odesk::asked(endpoint);
     if (!hears) return std::unexpected(hears.error());
     auto asks = odesk::asked(endpoint);
     if (!asks) return std::unexpected(asks.error());
-    return std::make_unique<Running>(*std::move(hears), *std::move(asks), std::move(home));
+    auto follows = odesk::asked(endpoint);
+    if (!follows) return std::unexpected(follows.error());
+    return std::make_unique<Running>(*std::move(hears), *std::move(asks), *std::move(follows), std::move(home));
 }
 
 }  // namespace odesk::shell

@@ -38,6 +38,9 @@ struct Cable {
     std::set<std::uint32_t>                       out;
     std::uint32_t                                 stopped { 0 };
     std::vector<display::Message>                 waits;   // what that one was to say of its pictures
+    bool                                          names { true };                  // it has pointers by name
+    std::map<std::uint32_t, display::Pointer>     pointers;                        // as each display was told last
+    std::map<std::uint32_t, std::shared_ptr<link::Shared>> memories;
     std::function<void()>                         woken;
 
     void pull(std::uint32_t number) {
@@ -77,10 +80,17 @@ struct Cable {
 class Through final : public osal::Stage {
 public:
     Through(std::unique_ptr<osal::Stage> beneath, Cable& cable) : beneath_{std::move(beneath)}, cable_{cable} {}
-    std::vector<std::string> parts() const override { return beneath_->parts(); }
+    std::vector<std::string> parts() const override {
+        auto all = beneath_->parts();
+        if (!cable_.names) std::erase(all, display::part::pointers);
+        return all;
+    }
     std::uint64_t memory_unit() const override { return beneath_->memory_unit(); }
     bool say(const display::Message& message, std::span<const link::Held> handles) override {
         const std::lock_guard held{cable_.mutex};
+        if (const auto* const pointer = std::get_if<display::Pointer>(&message)) cable_.pointers[pointer->display] = *pointer;
+        if (const auto* const memory = std::get_if<provider::Memory>(&message))
+            if (auto mapped = link::Shared::map(handles[0], memory->bytes, false)) cable_.memories[memory->memory] = *std::move(mapped);
         const bool lost = std::visit([&]<class M>(const M& each) {
             if constexpr (requires { { each.display } -> std::convertible_to<std::uint32_t>; }) return cable_.out.contains(each.display);
             else return false;
@@ -123,7 +133,8 @@ struct Desk {
     std::unique_ptr<odesk::Desktop> desktop;
     std::jthread                    turns;
 
-    explicit Desk(odesk::layout::Rule rule = odesk::layout::Rule::stack) {
+    explicit Desk(odesk::layout::Rule rule = odesk::layout::Rule::stack, bool names = true) {
+        cable.names = names;
         odesk::layout::Options layout;
         layout.rule = rule;
         auto made = odesk::Desktop::upon([this](std::function<void()> woken) -> std::expected<std::unique_ptr<osal::Stage>, std::string> {
@@ -149,6 +160,15 @@ struct Desk {
     }
     std::uint32_t left() const { return desktop->facts().screens.at(0).number; }
     std::uint32_t right() const { return desktop->facts().screens.at(1).number; }
+    // The pointer one of them shows: its name, or what is drawn at its top left with how large it is, or nothing.
+    std::string pointer(std::uint32_t screen) {
+        const std::lock_guard held{cable.mutex};
+        const auto& now = cable.pointers[screen];
+        if (!now.memory) return now.name;
+        std::uint32_t first = 0;
+        std::memcpy(&first, cable.memories.at(now.memory)->bytes().data() + now.offset, 4);
+        return std::format("{:x} {}x{} at {},{}", first, now.width, now.height, now.hot_x, now.hot_y);
+    }
     // What is seen upon one of them, at a place of its own logical pixels.
     std::uint32_t colour(std::uint32_t screen, double x, double y) const {
         const auto seen = beneath.sees(screen);
@@ -243,6 +263,96 @@ UTest Screens__EachHasItsOwnDensityAndPace{"Screens.EachHasItsOwnDensityAndPace"
     std::println("      {:.1f} and {:.1f} a second", at_one, at_two);
     expect(at_one < 66) << at_one;
     expect(at_two < 126) << at_two;
+}};
+
+UTest Screens__ThePointerIsWhatIsBeneathIt{"Screens.ThePointerIsWhatIsBeneathIt", tag{"screens"}, [] {
+    for (const bool names : {true, false}) {
+        Desk    desk{odesk::layout::Rule::stack, names};
+        Program one{*desk.desktop, "one", kRed};
+        auto&   d = *desk.desktop;
+        const auto is = [&](std::uint32_t screen, std::string_view what, std::source_location at = std::source_location::current()) {
+            expect(sooner([&] { return desk.pointer(screen) == what; }), at) << (names ? "" : "no names: ") << desk.pointer(screen) << " and not " << what;
+        };
+        // Where what is beneath has none by name, one is drawn, larger upon the denser screen.
+        const std::string arrow = names ? "default" : "ff000000 20x20 at 0,0", none;
+        expect(d.place(one.facts().id, {100, 100, 400, 326}) && one.lies({100, 100, 400, 326}));
+        d.points(300, 300), is(desk.left(), arrow);
+        const auto says = [&](opensal::surface::Cursor cursor) { cursor.surface = one.window->number(), one.to->say(cursor); };
+        says({.name = "text"}), is(desk.left(), names ? "text" : "ff000000 20x20 at 3,8");
+        says({.name = "none"}), is(desk.left(), none);
+        // One that its program drew, as it drew it, and the next one drawn in the same place.
+        auto memory = link::Shared::make(link::Shared::unit());
+        expect(fatal(memory.has_value()));
+        std::ranges::fill(std::span(reinterpret_cast<std::uint32_t*>((*memory)->bytes().data()), 32 * 24), 0xff112233u);
+        one.to->say(provider::Memory{77, (*memory)->bytes().size()}, std::span(&(*memory)->file(), 1));
+        says({.memory = 77, .width = 32, .height = 24, .hot_x = 5, .hot_y = 6}), is(desk.left(), "ff112233 32x24 at 5,6");
+        std::ranges::fill(std::span(reinterpret_cast<std::uint32_t*>((*memory)->bytes().data()), 16 * 16), 0xff445566u);
+        says({.memory = 77, .width = 16, .height = 16, .hot_x = 1, .hot_y = 1}), is(desk.left(), "ff445566 16x16 at 1,1");
+        // Beside its window it is the desktop's again, and upon an edge says what a hand there does.
+        d.points(900, 600), is(desk.left(), arrow);
+        if (names) {
+            d.points(499, 250), is(desk.left(), "ew-resize");
+            d.points(499, 425), is(desk.left(), "nwse-resize");
+            d.points(300, 112), is(desk.left(), "default");
+            d.presses(opensal::button::left, true), d.points(320, 130), is(desk.left(), "grabbing");
+            d.presses(opensal::button::left, false), is(desk.left(), "default");
+        }
+        // The screen it leaves has none.
+        d.points(1500, 300), is(desk.right(), names ? "default" : "ff000000 40x40 at 0,0"), is(desk.left(), none);
+    }
+}};
+
+UTest Screens__ThePointerIsDrawnAsTheInterfaceHasIt{"Screens.ThePointerIsDrawnAsTheInterfaceHasIt", tag{"screens"}, [] {
+    Desk    desk;
+    Program one{*desk.desktop, "one", kRed};
+    auto&   d = *desk.desktop;
+    using Picture = odesk::Desktop::PointerPicture;
+    const auto picture = [](std::string name, std::uint32_t side, std::uint32_t colour) { return Picture{std::move(name), side, side, 2, 3, std::vector<std::uint32_t>(std::size_t{side} * side, colour)}; };
+    const auto is = [&](std::uint32_t screen, std::string_view what, std::source_location at = std::source_location::current()) { expect(sooner([&] { return desk.pointer(screen) == what; }), at) << desk.pointer(screen) << " and not " << what; };
+    expect(d.place(one.facts().id, {100, 100, 400, 326}) && one.lies({100, 100, 400, 326}));
+    d.points(300, 300), is(desk.left(), "default");
+    const auto before = d.pointer();
+    expect(before.name == "default" && !before.pressed && before.screen == desk.left() && before.scale == 1 && before.at.x == 300 && before.at.y == 300);
+    // What is given for a name is shown at once where that is the pointer; one with none stays the system's.
+    std::vector<Picture> all;
+    all.push_back(picture("default", 24, 0xff101010)), all.push_back(picture("ew-resize", 24, 0xff202020));
+    expect(d.pointers(1, std::move(all), true)), is(desk.left(), "ff101010 24x24 at 2,3");
+    all.clear(), all.push_back(picture("default", 48, 0xff303030));
+    expect(d.pointers(2, std::move(all), false));
+    d.points(499, 250), is(desk.left(), "ff202020 24x24 at 2,3");
+    d.points(499, 425), is(desk.left(), "nwse-resize");
+    // The next picture of a motion takes the place of the one before.
+    d.points(300, 300);
+    for (std::uint32_t n = 1; n < 6; ++n) all.clear(), all.push_back(picture("default", 24, 0xff000000 | n)), expect(d.pointers(1, std::move(all), false)), is(desk.left(), std::format("ff{:06x} 24x24 at 2,3", n));
+    d.presses(opensal::button::left, true), expect(d.pointer().pressed && d.pointer().version > before.version), d.presses(opensal::button::left, false), expect(!d.pointer().pressed);
+    // One that draws the way from one to another is waited for a little, and no longer.
+    all.clear(), all.push_back(picture("default", 24, 0xff101010)), all.push_back(picture("nwse-resize", 24, 0xff404040));
+    expect(d.pointers(1, std::move(all), false, true)), is(desk.left(), "ff101010 24x24 at 2,3");
+    const auto turned = std::chrono::steady_clock::now();
+    d.points(499, 425);
+    const auto still = desk.pointer(desk.left());
+    expect(still == "ff101010 24x24 at 2,3" || std::chrono::steady_clock::now() - turned > 16ms) << still << " before the sixtieth of a second is over";
+    is(desk.left(), "ff404040 24x24 at 2,3");
+    d.points(300, 300), is(desk.left(), "ff101010 24x24 at 2,3");
+    d.points(499, 425);
+    all.clear(), all.push_back(picture("nwse-resize", 24, 0xff414141)), d.pointers(1, std::move(all), false, true), is(desk.left(), "ff414141 24x24 at 2,3");
+    d.points(300, 300), is(desk.left(), "ff101010 24x24 at 2,3");
+    // Shaken, it is sought: the hand goes on until it is, for how fast it comes to be told of is this machine's. A moment
+    // after it is no more.
+    int turns = 0;
+    expect(sooner([&] { return d.points(++turns % 2 ? 460 : 200, 300), d.pointer().sought; })) << turns << " turns";
+    expect(sooner([&] { return !d.pointer().sought; }));
+    d.points(300, 300);
+    // Upon the denser screen, that one's.
+    d.points(1500, 300), is(desk.right(), "ff303030 48x48 at 2,3"), is(desk.left(), "");
+    expect(d.pointer().screen == desk.right() && d.pointer().scale == 2);
+    // What a program drew stays its own; none of a wrong size is taken; and with none given it is the system's again.
+    all.clear(), all.push_back({"default", 300, 1, 0, 0, std::vector<std::uint32_t>(300)});
+    expect(!d.pointers(1, std::move(all), true));
+    all.clear(), all.push_back({"default", 2, 2, 2, 0, std::vector<std::uint32_t>(4)});
+    expect(!d.pointers(1, std::move(all), true)) << "its point is within it";
+    is(desk.right(), "ff303030 48x48 at 2,3");
+    expect(d.pointers(1, {}, true)), is(desk.right(), "default");
 }};
 
 UTest Screens__AHandCarriesAWindowOverTheEdge{"Screens.AHandCarriesAWindowOverTheEdge", tag{"screens"}, [] {

@@ -34,7 +34,7 @@ export default defineOps({
       doc: "Everything of the interface is a plugin's file. Ask the interface (desktop.request without `window`) for plugin.sources, then `props` of a view's file for its text and the request that writes it; plugin.edit with `find` and `put` changes a stretch, several stretches or files are one edit (`files`), and what would not be shown is refused with nothing changed. A new plugin comes whole in one edit: `files` with its manifest `<name>/<name>.app.xdef.ts` and each view it names; the manifests here show the places (`places.desk`). Look at it with desktop.picture; `undo` of the answer takes it back. The bar, what finds and the notices are the person's way about: they are asked first.",
       steps: [
         { op: "desktop.request", says: { op: "plugin.sources" } },
-        { op: "desktop.request", says: { op: "props", subject: "plugin", at: "ground/ui/ground.view.xdef.ts" } },
+        { op: "desktop.request", says: { op: "props", subject: "plugin", at: "ground/ui/ground.ts" } },
       ],
     },
     {

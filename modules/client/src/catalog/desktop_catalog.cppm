@@ -291,7 +291,7 @@ inline constexpr std::array<std::string_view, 2> steps_use_a_program{{
 }};
 inline constexpr std::array<std::string_view, 2> steps_change_the_desktop{{
     "{\"op\":\"desktop.request\",\"says\":{\"op\":\"plugin.sources\"}}",
-    "{\"op\":\"desktop.request\",\"says\":{\"op\":\"props\",\"subject\":\"plugin\",\"at\":\"ground/ui/ground.view.xdef.ts\"}}",
+    "{\"op\":\"desktop.request\",\"says\":{\"op\":\"props\",\"subject\":\"plugin\",\"at\":\"ground/ui/ground.ts\"}}",
 }};
 inline constexpr std::array<std::string_view, 2> steps_work_in_a_window{{
     "{\"op\":\"desktop.find\",\"words\":\"notes\"}",
@@ -325,7 +325,7 @@ inline constexpr meng::agent::control::Guide guide{"A desktop: programs show the
 // The listing (desktop.ops.json), as written beside this file, after its mark (mlibs.apart: data a page
 // carries apart until it is first read — a reader asks for it through mlibs::apart::present).
 namespace odesk::desktop_catalog::carried {
-inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "29938\0" "" R"listing({
+inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "29928\0" "" R"listing({
   "kind": "omui.ops",
   "version": 2,
   "product": "desktop",
@@ -449,7 +449,7 @@ inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "29938\0" "" R"li
     ]},
     {"name": "change-the-desktop", "summary": "Change how the desktop itself looks, as the person wants it, while it runs", "doc": "Everything of the interface is a plugin's file. Ask the interface (desktop.request without `window`) for plugin.sources, then `props` of a view's file for its text and the request that writes it; plugin.edit with `find` and `put` changes a stretch, several stretches or files are one edit (`files`), and what would not be shown is refused with nothing changed. A new plugin comes whole in one edit: `files` with its manifest `<name>/<name>.app.xdef.ts` and each view it names; the manifests here show the places (`places.desk`). Look at it with desktop.picture; `undo` of the answer takes it back. The bar, what finds and the notices are the person's way about: they are asked first.", "steps": [
       {"op":"desktop.request","says":{"op":"plugin.sources"}},
-      {"op":"desktop.request","says":{"op":"props","subject":"plugin","at":"ground/ui/ground.view.xdef.ts"}}
+      {"op":"desktop.request","says":{"op":"props","subject":"plugin","at":"ground/ui/ground.ts"}}
     ]},
     {"name": "work-in-a-window", "summary": "Use a program that has no operations of its own, while the person and other agents work beside", "doc": "Look at the window alone (desktop.picture with `window`), then desktop.input in it. For several requests in a row hold it first, so that no other agent comes between: `claim` with `subject` desktop and `at` window/<n>, and with `region` [x, y, width, height] a part of it, where others may use the rest; it ends by itself unless renewed, `release` gives it back. The person is never held.", "steps": [
       {"op":"desktop.find","words":"notes"},
@@ -474,5 +474,5 @@ inline constexpr char listing[] = "\0" "omui.apart\0" "data\0" "29938\0" "" R"li
 }  // namespace odesk::desktop_catalog::carried
 
 export namespace odesk::desktop_catalog {
-inline constexpr std::string_view listing{carried::listing + 23, 29938};
+inline constexpr std::string_view listing{carried::listing + 23, 29928};
 }  // namespace odesk::desktop_catalog

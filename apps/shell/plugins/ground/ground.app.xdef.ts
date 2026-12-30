@@ -6,7 +6,7 @@ export default defineApp({
   name: "ground",
   summary: "An empty workspace: the time, its name, how to begin",
   version: "0.1.0",
-  places: { desk: { ground: [{ id: "ground", view: "ui/ground.view.xdef.ts" }] } },
+  places: { desk: { ground: [{ id: "ground", view: "ui/ground.ts" }] } },
   messages: {
     en: { workspace: "Workspace {$number}", begin: "to open something, or to go to it", keys: "Super Space" },
     "zh-Hans": { workspace: "工作区 {$number}", begin: "打开或前往任何东西", keys: "Super 空格" },

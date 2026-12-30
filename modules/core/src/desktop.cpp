@@ -1,6 +1,7 @@
 module odesk.core;
 
 import std;
+import cursorkit;
 import odesk.participant;
 import odesk.picture;
 import odesk.trusted;
@@ -8,6 +9,7 @@ import openhal.link.talk;
 import opensal.keys;
 import opensal.surface;
 import osal.letters;
+import osal.pointers;
 import openkal.conn;
 import openkal.event;
 import openkal.fs;
@@ -41,6 +43,8 @@ constexpr std::uint64_t kPresses = 2'000'000'000, kWrites = 10'000'000'000;    /
 constexpr std::uint64_t kStays = 300'000'000'000;                          // an agent's pointer is there so long after its last act
 constexpr std::uint64_t kWants = 1'000'000'000;                            // so long an agent's hand waits for a program to want text
 constexpr std::uint32_t kNothing = 0xff000000, kDrop = 0x60305080;
+constexpr std::uint32_t kMostPointer = 256;                                // the side of one that is drawn
+constexpr std::chrono::microseconds kPointerWaits { 16'667 };              // so long the way from one to another may begin later
 
 using Message = openhal::display::Message;
 
@@ -92,6 +96,13 @@ struct Screen {
 };
 
 // A surface of a program: a window of the plane, or what lies beside or upon one.
+// A pointer that is drawn: by its program, or by the desktop where what is beneath has none by name.
+struct PointerDrawn {
+    std::uint64_t              number { 0 };                               // each is another
+    std::uint32_t              width { 0 }, height { 0 }, hot_x { 0 }, hot_y { 0 };
+    std::vector<std::uint32_t> pixels;
+};
+
 struct Shape {
     std::uint32_t display { 0 }, of { 0 }, flags { 0 };
     As            as { As::window };
@@ -124,7 +135,8 @@ struct Shape {
     std::int32_t                  across { 0 }, down { 0 };
     std::optional<std::uint64_t>  waits;
     std::uint64_t                 frames { 0 };
-    Pointer                       cursor { .name = "default" };
+    std::string                   cursor { "default" };                    // the pointer over it, by its name; none: there is none
+    std::shared_ptr<const PointerDrawn> cursor_drawn;                      // or as the program drew it
     std::vector<std::uint32_t>    areas;                                   // of a border it draws itself, as it told them
     const Participant*            by { nullptr };                          // who used the program when it opened it
 };
@@ -257,6 +269,18 @@ struct Desktop::State {
 
     // ── the picture ──
     std::uint32_t                           owned { 0 };
+    struct PointerSaid { std::uint32_t display { 0 }; std::string name; std::uint64_t drawn { 0 }; bool operator==(const PointerSaid&) const = default; };
+    std::optional<PointerSaid>              pointer_said;                  // as what is beneath was told last
+    bool                                    has_pointers { false };        // it has them by name
+    std::uint64_t                           drawn_pointers { 0 }, pointer_turn { 0 };
+    std::map<std::pair<std::string, std::uint32_t>, std::shared_ptr<const PointerDrawn>> pointers_drawn;    // for a name, at a scale
+    std::array<Screen::Own, 3>              pointers_told;
+    std::map<std::pair<std::string, std::uint32_t>, std::shared_ptr<const PointerDrawn>> dressed;    // by the interface: for a name, at a density
+    Desktop::PointerNow                     pointer_is { .version = 1, .moved = 1 };
+    bool                                    pointer_moves { false };       // its interface draws the way from one to another
+    std::chrono::steady_clock::time_point   pointer_waits;                 // … whose first picture is waited for until then:
+    std::uint64_t                           pointer_known { 0 };           // one after this
+    cursorkit::Shake                        shake;
     std::map<std::tuple<std::string, std::int32_t, std::uint32_t>, Written> written;
     Written                                                             cross;
     std::uint32_t                                                       cross_in { 0 };
@@ -583,10 +607,20 @@ struct Desktop::State {
     }
 
     void take(Program& p, const Pointer& pointer, Handles) {
-        if (auto* const s = shape(p, pointer.display)) s->cursor = pointer, shows_pointer();
+        auto* const s = shape(p, pointer.display);
+        if (!s) return;
+        s->cursor = pointer.name, s->cursor_drawn = pointer.memory ? drawn_by(p, pointer) : nullptr;
+    }
+    // It is taken now: its program may draw the next one in the same place.
+    std::shared_ptr<const PointerDrawn> drawn_by(Program& p, const Pointer& pointer) {
+        const auto [wide, high] = std::pair{pointer.width, pointer.height};
+        if (wide == 0 || high == 0 || wide > kMostPointer || high > kMostPointer || pointer.hot_x >= wide || pointer.hot_y >= high) throw link::Misfit{"a pointer of no such size"};
+        PointerDrawn drawn{++drawn_pointers, wide, high, pointer.hot_x, pointer.hot_y, std::vector<std::uint32_t>(std::size_t{wide} * high)};
+        if (!p.memories.at(pointer.memory)->read(pointer.offset, std::as_writable_bytes(std::span(drawn.pixels)))) throw link::Misfit{"a memory is shorter than its pointer"};
+        return std::make_shared<const PointerDrawn>(std::move(drawn));
     }
     void take(Program& p, const Hold& hold, Handles) {
-        if (auto* const s = shape(p, hold.display)) s->holds = hold.pointer, shows_pointer();
+        if (auto* const s = shape(p, hold.display)) s->holds = hold.pointer;
     }
     void take(Program& p, const Areas& areas, Handles) {
         if (auto* const s = shape(p, areas.display)) s->areas = areas.areas;
@@ -866,7 +900,7 @@ struct Desktop::State {
     void screens_are_other() {
         puts_screens(), tells_beside(), tells_again();
         arranged();
-        shows_pointer();
+        pointer_said.reset();                                              // one that came knows of none
     }
     void on(const Gone& g) {
         devices.erase(g.number), known.erase(g.number), typed_screens.erase(g.number);
@@ -1086,7 +1120,6 @@ struct Desktop::State {
         if (p)
             if (const auto* const of = root(*p, to.display); of && of->window && plane.focused() != of->window) plane.focus(of->window);
         tells_typing();
-        shows_pointer();
         lay();
         damage_all();
     }
@@ -1254,6 +1287,7 @@ struct Desktop::State {
     // `by_hand`: it was moved; else what lies beneath it may be another, and only that is told.
     void moves(Participant& by, std::int32_t to_x, std::int32_t to_y, std::uint64_t when, bool by_hand = false) {
         by.pointing = by.pointing || by_hand;
+        if (by_hand && &by == &person && by.on) shake.move(by.on->among(to_x, to_y).x, by.on->among(to_x, to_y).y, static_cast<double>(when) / 1e9);
         if (screens.empty() || !by.pointing) return;
         if (draws(by)) damage(*by.on, mark_at(by));
         // Past the edge it is upon the screen beside, where there is one.
@@ -1279,7 +1313,6 @@ struct Desktop::State {
             tell(*p, input::Capabilities{.device = kPointer, .kinds = input::kind::pointer, .display = to.display, .axes = {ev::abs_x, 0, input::kAxisMost, ev::abs_y, 0, input::kAxisMost}});
             report(*p, {{ev::key, ev::here, 1}}, when);
         }
-        if (&by == &person) shows_pointer();
     }
     void tells_place(Participant& by, std::uint64_t when) {
         if (const auto* const s = shape(by.over); s && std::exchange(by.told_at, place_upon(by, *s)) != by.told_at) report(*program(by.over.program), by.told_at, when);
@@ -1771,14 +1804,77 @@ struct Desktop::State {
         return nullptr;
     }
 
+    // ── the person's pointer, as what is beneath is told it ──────────
+
+    // What it is now: that of the surface beneath it, as its program says; what a hand does, or would do, to a window; an arrow.
+    std::pair<std::string, std::shared_ptr<const PointerDrawn>> pointer_now() {
+        if (const auto* const holder = shape(person.typed_to); holder && holder->holds) return {};    // none
+        if (person.hand) return {person.hand->sides.any() ? pulls(person.hand->sides) : "grabbing", nullptr};
+        // An edge comes before what its program says there, as a press upon it does.
+        if (const auto [p, s] = person.pressed_on ? std::pair<Program*, Shape*>{} : beneath(person); s && s->window && s->framed)
+            if (const auto sides = sides_at(person, *s); sides.any()) return {pulls(sides), nullptr};
+        if (const auto* const s = shape(person.over)) return {s->cursor, s->cursor_drawn};
+        return {"default", nullptr};
+    }
+    static std::string pulls(const Sides& sides) {
+        if (sides.top || sides.bottom)
+            if (sides.left || sides.right) return sides.top == sides.left ? "nwse-resize" : "nesw-resize";
+        return sides.left || sides.right ? "ew-resize" : "ns-resize";
+    }
+    // Where what is beneath has no pointers by name, one is drawn for the name, at the screen's density.
+    std::shared_ptr<const PointerDrawn> drawn_for(const std::string& name) {
+        const auto scale = std::max(1u, (person.on->density + 60) / 120);
+        auto&      known = pointers_drawn[{name, scale}];
+        if (!known) {
+            auto drawn = osal::pointer_picture(name, scale);
+            known = std::make_shared<const PointerDrawn>(PointerDrawn{++drawn_pointers, drawn.side, drawn.side, drawn.hot_x, drawn.hot_y, std::move(drawn.pixels)});
+        }
+        return known;
+    }
     void shows_pointer() {
         if (screens.empty()) return;
-        const auto* const s = shape(person.over);
-        const auto* const holder = shape(person.typed_to);
-        Pointer shows{.display = person.on->number};
-        if (holder && holder->holds) {}                                    // none
-        else shows.name = s && !s->cursor.name.empty() ? s->cursor.name : "default";
+        auto [name, drawn] = pointer_now();
+        Desktop::PointerNow now{.version = pointer_is.version, .moved = pointer_is.moved, .name = drawn ? std::string{} : name, .pressed = !person.buttons.empty(),
+                                .sought = person.buttons.empty() && shake.shaking(static_cast<double>(link::now()) / 1e9), .screen = person.on->number, .scale = person.on->scale(), .at = person.on->among(person.x, person.y)};
+        const bool other = std::tie(now.name, now.pressed, now.sought, now.screen, now.scale) != std::tie(pointer_is.name, pointer_is.pressed, pointer_is.sought, pointer_is.screen, pointer_is.scale);
+        if (other || now.at.x != pointer_is.at.x || now.at.y != pointer_is.at.y) {
+            now.version += other, ++now.moved;
+            if (now.name != pointer_is.name) pointer_waits = std::chrono::steady_clock::now() + kPointerWaits, pointer_known = drawn_pointers;
+            pointer_is = std::move(now), ring();
+        }
+        if (!drawn && !name.empty()) {
+            if (const auto own = dressed.find({name, person.on->density}); own != dressed.end()) {
+                // The first picture of the way there is on its way from who draws it.
+                if (pointer_moves && pointer_said && own->second->number <= pointer_known && std::chrono::steady_clock::now() < pointer_waits) return;
+                drawn = own->second;
+            } else if (!has_pointers) drawn = drawn_for(name);
+        }
+        const PointerSaid says{person.on->number, drawn ? std::string{} : name, drawn ? drawn->number : 0};
+        if (pointer_said == says) return;
+        // It is upon one screen: the one it left has none.
+        if (pointer_said && pointer_said->display != says.display && !hosted && screen(pointer_said->display)) below->say(Pointer{.display = pointer_said->display});
+        Pointer shows{.display = says.display, .name = says.name};
+        if (drawn) {
+            // What is beneath may still read the last one, and the one before it.
+            auto&      into = pointers_told[++pointer_turn % pointers_told.size()];
+            const auto bytes = std::as_bytes(std::span(drawn->pixels));
+            if (!room_for(into, bytes.size())) return;
+            std::ranges::copy(bytes, into.memory->bytes().begin());
+            shows.memory = into.number, shows.width = drawn->width, shows.height = drawn->height, shows.hot_x = drawn->hot_x, shows.hot_y = drawn->hot_y;
+        }
+        pointer_said = says;
         below->say(shows);
+    }
+    // Memory of the desktop's own that what is beneath reads, of so many bytes at least.
+    bool room_for(Screen::Own& own, std::uint64_t bytes) {
+        if (own.memory && own.memory->bytes().size() >= bytes) return true;
+        const auto unit = std::max(below->memory_unit(), link::Shared::unit());
+        auto       memory = link::Shared::make((bytes + unit - 1) / unit * unit);
+        if (!memory) return false;
+        if (own.memory) below->say(provider::Forget{own.number});
+        own.number = ++owned, own.memory = *std::move(memory);
+        below->say(provider::Memory{own.number, own.memory->bytes().size()}, std::span(&own.memory->file(), 1));
+        return true;
     }
 
     // ── the plain picture ────────────────────────────────────────────
@@ -1969,6 +2065,7 @@ struct Desktop::State {
     }
     // Each screen by itself: one that has not shown its last picture yet holds up no other.
     void compose() {
+        shows_pointer();                                                   // whatever was done, it may be another
         for (const auto& each : screens) compose(*each);
     }
     void compose(Screen& on) {
@@ -1982,12 +2079,8 @@ struct Desktop::State {
         const auto stride = static_cast<std::uint32_t>(on.width) * 4;
         const auto bytes = std::uint64_t{stride} * static_cast<std::uint32_t>(on.height);
         if (!into.memory || into.memory->bytes().size() < bytes || into.width != on.width) {
-            if (into.memory) below->say(provider::Forget{into.number});
-            const auto unit = std::max(below->memory_unit(), link::Shared::unit());
-            auto       memory = link::Shared::make((bytes + unit - 1) / unit * unit);
-            if (!memory) return;
-            into = {.number = ++owned, .memory = *std::move(memory), .width = on.width, .stale = {on.whole()}};
-            below->say(provider::Memory{into.number, into.memory->bytes().size()}, std::span(&into.memory->file(), 1));
+            if (!room_for(into, bytes)) return;
+            into.width = on.width, into.stale = {on.whole()};
         }
         const auto all = pieces(on);
         for (const auto& r : into.stale) picture::draw(all, reinterpret_cast<std::uint32_t*>(into.memory->bytes().data()), on.width, r, &on.together);
@@ -2042,7 +2135,7 @@ public:
         if (!p) return;
         while (!p->shapes.empty()) of_.goes(*p, p->shapes.back().display, "its program is gone");
         of_.forgets(program_);
-        if (p->run.shell) of_.presented.clear(), of_.waiting.clear(), of_.draws_ways = of_.interface_typed = false, of_.kept = {}, of_.arranged();                // what it was moving is where it is
+        if (p->run.shell) of_.dressed.clear(), of_.pointer_moves = false, of_.presented.clear(), of_.waiting.clear(), of_.draws_ways = of_.interface_typed = false, of_.kept = {}, of_.arranged();                // what it was moving is where it is
         p->woken = {}, p->out.clear(), p->over = true;
         ++of_.version;
         of_.ring();
@@ -2097,7 +2190,7 @@ std::expected<std::unique_ptr<Desktop>, std::string> Desktop::upon(const osal::R
     const auto has = [&](std::string_view part) { return std::ranges::contains(parts, part); };
     if (!has(input::part::input)) return std::unexpected("the displays' provider gives no input");
     state->hosted = has(part::hosted), state->exchanges = has(part::exchange), state->methods = has(part::text);
-    state->drops = has(part::drop);
+    state->drops = has(part::drop), state->has_pointers = has(part::pointers);
     state->wanted = state->options.screens_at, state->wanted_first = state->options.first_screen;
     if (!state->hosted && !has(part::display)) return std::unexpected("the displays' provider has none to be asked for and none to be taken");
     if (state->hosted) {
@@ -2279,6 +2372,9 @@ bool Desktop::turn(std::chrono::nanoseconds most) {
     {
         {
             const std::lock_guard held{state.mutex};
+            const auto until = [&](std::chrono::steady_clock::time_point then) { most = std::clamp(std::chrono::nanoseconds{then - std::chrono::steady_clock::now()}, std::chrono::nanoseconds{0}, most); };
+            if (state.pointer_moves && state.pointer_waits > std::chrono::steady_clock::now()) until(state.pointer_waits);
+            if (state.pointer_is.sought) most = std::min<std::chrono::nanoseconds>(most, std::chrono::milliseconds{50});
             for (const auto& w : state.waiting) most = std::clamp(std::chrono::nanoseconds{w.until - std::chrono::steady_clock::now()}, std::chrono::nanoseconds{0}, most);
             for (const auto& one : state.doing)
                 if (one.first) most = std::clamp(std::chrono::nanoseconds{static_cast<std::int64_t>(one.next - now())}, std::chrono::nanoseconds{0}, most);
@@ -2524,6 +2620,24 @@ void Desktop::style(const Style& style) {
     state_->options.style = style, state_->written.clear(), state_->tells_again();
     state_->damage_all();
     state_->ring();
+}
+
+bool Desktop::pointers(double scale, std::vector<PointerPicture> pictures, bool whole, bool moves) {
+    if (std::ranges::any_of(pictures, [](const PointerPicture& each) {
+            return each.name.empty() || each.width == 0 || each.height == 0 || each.width > kMostPointer || each.height > kMostPointer || each.hot_x >= each.width || each.hot_y >= each.height || each.pixels.size() != std::size_t{each.width} * each.height;
+        })) return false;
+    const State::Holding held{*state_};
+    const auto density = static_cast<std::uint32_t>(std::lround(std::clamp(scale, 0.5, 8.0) * kDensity));
+    if (whole) state_->dressed.clear();
+    state_->pointer_moves = moves;
+    for (auto& each : pictures)
+        state_->dressed.insert_or_assign(std::pair{std::move(each.name), density}, std::make_shared<const PointerDrawn>(PointerDrawn{++state_->drawn_pointers, each.width, each.height, each.hot_x, each.hot_y, std::move(each.pixels)}));
+    state_->shows_pointer();
+    return true;
+}
+Desktop::PointerNow Desktop::pointer() const {
+    const std::lock_guard held{state_->mutex};
+    return state_->pointer_is;
 }
 
 Style Desktop::style() const {

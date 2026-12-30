@@ -44,6 +44,7 @@ Each who works here has a pointer, a keyboard and a clipboard of their own: the 
 - **The person never waits.** A program they pressed in is theirs for two seconds, one they wrote in for ten; an agent is told in how long to ask again. Where they come to a window an agent is at work in, it lets go and is told so.
 - **Nothing is written by guess.** Text goes where the agent pressed; where another used the program since, it says where first. It waits a second at the most for a program that is about to want text.
 - **An agent's pointer is seen**, with its name and its colour; the core has where it is among the facts (`participants`), the interface draws it.
+- **The person's pointer is moved by the displays' provider**, so that moving it needs no picture; the desktop says which it is: the one of the surface beneath it, by its name, as its program drew it, or none; what a hand does to a window at an edge or a title; an arrow. How each looks is a view of the interface's: it gives the desktop a picture of each name at each screen's density, and the pictures of the way from one to another as it goes; the desktop waits a sixtieth of a second for the first of these, and no longer. Without an interface the names are the provider's, or the desktop gives one that is drawn. The screen it leaves shows none.
 
 ## Several screens
 
@@ -58,7 +59,7 @@ The screens lie beside one another as the person put them (`desktop.screen`), an
 
 ## The interface is plugins, changed as it runs
 
-The shell has places (`desk/bar`, `desk/ground`, `desk/find`, `desk/views`, `desk/notices`, `desk/heads`); plugins fill them with views written as data in TypeScript. A view is given facts and operations by name. Each plugin is an application by its own description (`<name>.app.xdef.ts`, [omui's `app@1`](https://github.com/meng-engine/omui/blob/main/docs/applications.md)) whose places are the desktop's (`places.desk`). The mechanism, its checks and the way agents' acts are shown are [workbench](https://github.com/meng-engine/workbench)'s, which Meng Studio uses too.
+The shell has places (`desk/bar`, `desk/ground`, `desk/find`, `desk/views`, `desk/notices`, `desk/heads`); plugins fill them with views written with omui's builders in TypeScript, evaluated once as they are loaded. A view is given facts and operations by name. Each plugin is an application by its own description (`<name>.app.xdef.ts`, [omui's `app@1`](https://github.com/meng-engine/omui/blob/main/docs/applications.md)) whose places are the desktop's (`places.desk`). The mechanism, its checks and the way agents' acts are shown are [workbench](https://github.com/meng-engine/workbench)'s, which Meng Studio uses too.
 
 - Every file of every plugin is a source an agent reads and edits (`desktop.request` without `window`: the subject `plugin`). An edit is put in at once, with what was open kept; what would not be shown is refused and nothing changes.
 - The interface shipped is never written over: a person's own set is kept apart with its history, follows what is shipped where nothing was changed, and goes back to it by one operation. An interface that ends three times within a minute is started as it is shipped.
