@@ -321,6 +321,18 @@ struct Interface::State {
         pointer_view->told(now);
         pointer.set(Value{}.set("name", now.name).set("pressed", now.pressed).set("sought", now.sought).set("x", now.x).set("y", now.y));
     }
+    // A window has all of the interface's screen: the bar is out of its way, until a person opens a view.
+    [[nodiscard]] bool filled() const {
+        const Value       all = state.get();
+        const auto* const windows = all.get("windows");
+        const auto* const screens = all.get("screens");
+        const auto        ours = [&](const Value& window) { return !screens || !screens->list() || screens->list()->empty() || number_of(window, "screen") == number_of(screens->list()->front(), "screen"); };
+        const auto        fills = [&](const Value& window) {
+            const auto* const shown = window.get("shown");
+            return shown && shown->as_bool() && text_of(window, "as") == "fullscreen" && ours(window);
+        };
+        return open.get().as_string().empty() && text_of(all, "view") == "workspace" && windows && windows->list() && std::ranges::any_of(*windows->list(), fills);
+    }
     // Where a view draws nothing, what lies beneath is pressed.
     static std::vector<Element> all_at(omui::app::Places& places, std::string_view place, std::string_view id = {}) {
         auto all = places.at(place, id);
@@ -369,7 +381,7 @@ struct Interface::State {
         return omui::stack({.id = "over", .width = kWhole, .height = kWhole},
                            {ways_frames(), outlines(),
                             omui::column({.id = "over.page", .width = kWhole, .height = kWhole},
-                                         {omui::column({.id = "bar", .width = kWhole, .height = static_cast<float>(options.bar), .shrink = 0.0f}, {omui::dynamic([this] { return all_at(*above, "desk/bar"); })}),
+                                         {omui::column({.id = "bar", .width = kWhole, .height = static_cast<float>(options.bar), .shrink = 0.0f}, {omui::dynamic([this] { return filled() ? std::vector<Element>{} : all_at(*above, "desk/bar"); })}),
                                           omui::stack({.id = "views", .width = kWhole, .min_height = 0.0f, .grow = 1.0f},
                                                       {omui::dynamic([this] {
                                                            const auto which = std::string(open.get().as_string());

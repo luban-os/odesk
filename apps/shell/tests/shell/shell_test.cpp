@@ -99,6 +99,32 @@ UTest Shell__TheBarIsTheFacts{"Shell.TheBarIsTheFacts", tag{"shell"}, [] {
     expect(table.desk.times(R"("op":"desktop.overview")") == 1);
 }};
 
+UTest Shell__AWindowThatFillsTheScreenHasAllOfIt{"Shell.AWindowThatFillsTheScreenHasAllOfIt", tag{"shell"}, [] {
+    Table      table;
+    const auto told = [&](std::uint64_t version, std::string_view as, int screen, std::string_view view = "workspace") {
+        auto all = facts(version, window(1, "A film", "[0,0,800,600]", true), 0, view).all;
+        auto windows = *all.get("windows")->list();
+        windows[0].set("as", std::string(as)).set("screen", screen);
+        all.set("windows", Value(std::move(windows))).set("screens", *omui::parse_json(R"([{"screen":1,"density":1},{"screen":2,"density":1}])"));
+        table.interface.told(*facts_of(std::move(all)));
+        table.over.settle(omui::seconds(1));
+    };
+    const auto there = [&] { return table.over.find("bar.strip").valid(); };
+    expect(there());
+    told(2, "fullscreen", 1);
+    expect(!there() && table.over.pixels().at(400, 2).a == 0) << "nothing is drawn over it";
+    // What a person opens is there with its bar, and goes with it.
+    expect(table.does("interface.open", Value{}.set("view", std::string("find"))) && there());
+    expect(table.does("interface.close") && !there());
+    // Upon another screen, or seen upon the whole plane, it is in nobody's way.
+    told(3, "fullscreen", 2);
+    expect(there());
+    told(4, "fullscreen", 1, "wuxian");
+    expect(there());
+    told(5, "fullscreen", 1), told(6, "placed", 1);
+    expect(there() && table.over.text("bar.front.title") == "A letter");
+}};
+
 UTest Shell__OnATelephoneNothingLiesOverAnother{"Shell.OnATelephoneNothingLiesOverAnother", tag{"shell"}, [] {
     Table      table({plugins()}, {}, {411, 914});
     const auto kept = 120.0f, front = table.over.bounds("bar.front").x, end = table.over.bounds("bar.front").right();

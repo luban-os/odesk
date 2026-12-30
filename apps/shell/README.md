@@ -11,7 +11,7 @@ odesk-shell --own=DIR       # this person's own set, changed while it runs
 
 | Plugin ([`plugins/`](plugins)) | Place | |
 |---|---|---|
-| `bar` | `bar` | Workspaces, what is in front, who works here, the time |
+| `bar` | `bar` | Workspaces, what is in front, who works here, the time. A window that fills the screen has all of it: the strip is away until a view is opened |
 | `find` | `find` | One field for windows, programs and everything the desktop can do |
 | `watch` | `views` | Each agent and what it did last; what was done lately |
 | `replay` | `views` | The desktop as it was, one moment after another |
