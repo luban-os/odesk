@@ -72,18 +72,42 @@ public:
     std::shared_ptr<meng::agent::control::Access> admits(const openas::Actor& actor, Position position = Position::none, std::optional<meng::agent::control::Level> level = {});
     // How far one goes unasked, in place of the level every one has: `observe` (reads), `propose`, `edit`, `open`. Said by whom
     // `grant` is; none: every one's again. What it was.
-    std::expected<std::optional<meng::agent::control::Level>, std::string> level(const openas::Actor& by, std::string_view agent, std::optional<meng::agent::control::Level> level);
+    // To let one go further than all the others do is the owner's: the admin's word is a question to them.
+    using Level = std::optional<meng::agent::control::Level>;
+    void level(const openas::Actor& by, std::string_view agent, Level level, std::function<void(std::expected<Level, std::string>)> then);
 
-    // What an agent may beyond what every one may: given while the desktop runs, by its owner or its admin, never by whom it is
-    // for; taken back at once. Its number.
+    // What an agent may beyond what every one may: given while the desktop runs, never by whom it is for; it ends when it was
+    // not used for a while, and at the longest after `most`. A grant is its owner's to give and to take back (openas 5.4). The
+    // admin gives without asking what is of a kind the owner once left to them, unless they have read what others wrote: words
+    // of others may have asked for it. Everything else that they ask for is one question to the owner. `then` is told what came
+    // of it, at once or when the owner has answered.
     struct Given {
         std::uint64_t number { 0 };
         openas::Grant grant;
         std::string   by;
+        std::chrono::system_clock::time_point used {};
     };
-    std::expected<std::uint64_t, std::string> grant(const openas::Actor& by, openas::Grant what);
-    std::expected<Given, std::string>         take_back(const openas::Actor& by, std::uint64_t number);
-    const std::vector<Given>&                 granted() const;
+    using Then = std::function<void(std::expected<Given, std::string>)>;
+    void                      grant(const openas::Actor& by, openas::Grant what, std::string_view why, Then then);
+    void                      take_back(const openas::Actor& by, std::uint64_t number, Then then);
+    const std::vector<Given>& granted() const;
+    // A kind of them: an effect, and by which operations; written `reversible@desktop.*`. What is not taken back or reaches
+    // outside is named operation by operation.
+    struct Kind {
+        openas::Effect           effect { openas::Effect::read };
+        std::vector<std::string> scope;
+        bool operator==(const Kind&) const = default;
+        bool covers(const openas::Grant& grant) const;
+    };
+    static std::optional<Kind> kind_of(std::string_view text);
+    struct Terms {
+        std::vector<Kind>    gives;                           // left to the admin
+        std::chrono::seconds unused { std::chrono::days{7} }, most { std::chrono::days{90} };
+    };
+    void         terms(Terms terms);
+    const Terms& terms() const;
+    // Something that others wrote was read by this one.
+    void         read_of_others(const openas::Actor& actor);
     Position                                  position_of(const openas::Actor& actor) const;
     const Books& books() const;
     Desktop&     desktop() const;
@@ -92,14 +116,18 @@ public:
     Programs*    programs() const;
     const std::filesystem::path& folder() const;
 
+    // A question to the person, and who is told what they chose: which one, or why none.
+    enum class None : std::uint8_t { unanswered, stopped };
+    using Chosen = std::expected<std::size_t, None>;
     struct Asked {
         openas::Actor                         actor{openas::Kind::agent, {}, {}};
         std::string                           text, why;
         std::vector<std::string>              choices;
         std::chrono::steady_clock::time_point until;
-        meng::agent::Answer                   answer;
+        std::function<void(Chosen)>           then;
     };
     void ask(Asked question);
+    void said(const Said& what);                      // by the person's own hand: `look` passes on what the core heard
     bool may_see(const openas::Actor& actor) const;   // what the person points at
     openas::Effect most(const openas::Actor& actor) const;    // what one may do unasked in a program they are brought to
     void saw(const openas::Actor& actor, std::string_view why);
@@ -137,6 +165,11 @@ const Phrases& phrases_in(std::string_view locale);
 // What a request does, by the names of what it is about; none where there are no words for it. `whole`: nothing it is given is
 // shortened.
 std::optional<std::string> words_of(std::string_view operation, std::string_view request, const Facts& facts, std::string_view locale, bool whole = false);
+// What a grant lets one do, as a question to the owner: by whom it is asked for, and how long it lasts. `takes_back`: whether it
+// is to end; `leaves`: with the answer that leaves its kind to the admin.
+struct GrantQuestion { std::string text, why; std::vector<std::string> choices; };
+GrantQuestion question_of(const openas::Grant& grant, std::string_view by, std::string_view why, const Oversight::Terms& terms, bool takes_back, bool leaves, std::string_view locale);
+GrantQuestion question_of_level(std::string_view agent, std::string_view level, std::string_view by, std::string_view locale);
 // Whole: a person says yes to nothing they were not shown. One that is longer than they read (`read_whole`) is not put to them.
 Question       question_of(const meng::agent::Approval& asked, const Facts& facts, std::string_view locale);
 bool           read_whole(const Question& question);
@@ -160,7 +193,7 @@ public:
     // When one who waits is answered whatever happens; none: nobody waits.
     std::optional<std::chrono::steady_clock::time_point> next() const;
 
-    meng::agent::Facets facets() const noexcept override { return {.operations = true, .structure = true, .properties = true}; }
+    meng::agent::Facets facets() const noexcept override { return {.operations = true, .structure = true, .properties = true, .reach = true}; }
     std::optional<Place> place_of(const meng::agent::Request& request) const override;
     std::expected<std::vector<meng::agent::DesignNode>, std::string> children(std::string_view address) override;
     std::vector<meng::agent::NodeKind> kinds() const override;
@@ -171,6 +204,12 @@ private:
         std::uint64_t                         since { 0 };
         std::chrono::steady_clock::time_point until;
         meng::agent::Answer                   answer;
+    };
+    // One whose hand is at work in a window (`desktop.input`).
+    struct Works {
+        std::uint64_t       act { 0 }, version { 0 };
+        std::size_t         steps { 0 };
+        meng::agent::Answer answer;
     };
     // One that was started and has not come in yet.
     struct Begins {
@@ -189,6 +228,8 @@ private:
         std::chrono::steady_clock::time_point until {};
     };
     void starts(const Facts& facts, const meng::agent::Request& request, meng::agent::Answer& answer);
+    void inputs(const Facts::Window* window, const meng::agent::Request& request, meng::agent::Answer& answer);
+    void worked();
     void ends();
     void installs(std::string_view operation, const meng::agent::Request& request, meng::agent::Answer& answer);
     // What passes between one who asks here and a program (`desktop.request`), in the protocol the program speaks.
@@ -218,6 +259,7 @@ private:
     Desktop&                                   desktop_;
     Oversight*                                 oversight_;
     std::vector<Waits>                         waits_;
+    std::vector<Works>                         works_;
     std::vector<Begins>                        begins_;
     std::vector<Runs>                          runs_;
     std::uint64_t                              seen_ { 0 };                 // the version at which they were looked at
@@ -229,9 +271,19 @@ public:
     explicit InterfaceSubject(Desktop& desktop);
     void operate(std::string_view operation, const meng::agent::Request& request, meng::agent::Answer& answer) override;
     std::uint64_t state_hash() const override;
+    void poll() override;
+    // When it is to be polled next, though nothing comes.
+    std::optional<std::chrono::steady_clock::time_point> next() const;
 
 private:
-    Desktop& desktop_;
+    struct Waits {
+        std::uint64_t                         since { 0 };
+        bool                                  places { false };
+        std::chrono::steady_clock::time_point until;
+        meng::agent::Answer                   answer;
+    };
+    Desktop&           desktop_;
+    std::vector<Waits> waits_;                        // for the pointer to be another
 };
 
 // Who may do what: a person all there is; an agent what can be taken back, and it is asked about the rest (magent's

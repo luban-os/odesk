@@ -194,6 +194,64 @@ UTest Agent__WhatCannotBeTakenBackIsAskedAbout{"Agent.WhatCannotBeTakenBackIsAsk
     expect(sooner([&] { return notes.told(&Program::asked); })) << "the program is asked, and answers itself";
 }};
 
+// Several agents at one desktop, each with a pointer of its own; one that holds a window, or a part of it, is not come between.
+UTest Agent__SeveralWorkAtOnceAndOneHoldsWhatItWorksIn{"Agent.SeveralWorkAtOnceAndOneHoldsWhatItWorksIn", tag{"agent"}, [] {
+    Table      table;
+    Program    notes{*table.desktop, "Notes", 0xffff0000}, mail{*table.desktop, "Mail", 0xff00ff00};
+    const auto facts = table.desktop->facts();
+    const auto first = facts.windows[0].id, second = facts.windows[1].id;
+    const auto claims = std::make_shared<meng::agent::Claims>();
+    const auto session = [&](std::string name) {
+        const openas::Actor actor{openas::Kind::agent, std::move(name), {}};
+        const auto          access = odesk::agent::access();
+        (void)access->give({.actor = actor, .effect = openas::Effect::external, .scope = {"desktop.input"}, .places = {}, .until = {}, .runs = {}, .answers = {}});
+        return meng::agent::SubjectSession{{table.subject.get()}, {.access = access, .actor = actor, .claims = claims}};
+    };
+    auto       ada = session("ada"), bo = session("bo");
+    const auto ask = [](meng::agent::SubjectSession& who, const Json& request) {
+        Json       out = Json::object();
+        const auto answered = meng::agent::answer_to(who, request.dump(), 5s);
+        for (const auto& line : answered.records) {
+            const auto record = Json::parse(line);
+            if (record["kind"] == "data") out.update(record["data"]);
+            if (record["kind"] == "error") out["error"] = record;
+        }
+        out["exit"] = answered.exit_code;
+        return out;
+    };
+    const auto writes = [](odesk::WindowId window, double x, double y, std::string text) { return Json{{"op", "desktop.input"}, {"window", window}, {"does", {{{"point", {x, y}}}, {{"press", "left"}}, {{"text", std::move(text)}}}}}; };
+    const auto front = facts.windows[1].focused ? second : first;
+    // Each in its own, and none takes the front.
+    const auto one = ask(ada, writes(first, 20, 20, "a")), two = ask(bo, writes(second, 20, 20, "b"));
+    expect(one["exit"] == 0 && two["exit"] == 0 && one["steps"] == 3) << one.dump() << two.dump();
+    expect(sooner([&] { return notes.told(&Program::text) == "a" && mail.told(&Program::text) == "b"; }));
+    const auto state = ask(ada, {{"op", "desktop.state"}});
+    expect(fatal(state["participants"].size() == 2)) << state["participants"].dump();
+    expect(state["participants"][0]["who"] == "agent:ada" && state["participants"][0]["window"] == first && state["participants"][1]["window"] == second && state["participants"][0]["does"].is_null()) << state["participants"].dump();
+    expect(state["front"]["window"] == front) << "the front is the person's";
+    // One holds the left half of a window: another writes at the right, and is told by whom the left is held.
+    const auto held = ask(ada, {{"op", "claim"}, {"subject", "desktop"}, {"at", std::format("window/{}", first)}, {"region", {0, 0, 150, 200}}, {"intent", "filling in the form"}});
+    expect(held["exit"] == 0) << held.dump();
+    expect(ask(bo, writes(first, 200, 50, "c"))["exit"] == 0);
+    const auto refused = ask(bo, writes(first, 100, 50, "d"));
+    expect(refused["exit"] != 0 && refused["held_by"] == "agent:ada" && refused["retry_after"].get<double>() > 0 && refused["error"].dump().contains("filling in the form")) << refused.dump();
+    expect(ask(bo, {{"op", "desktop.input"}, {"window", first}, {"does", {{{"text", "e"}}}}})["exit"] != 0) << "and who does not say where may be anywhere in it";
+    expect(ask(ada, writes(first, 100, 50, "f"))["exit"] == 0);
+    expect(ask(ada, {{"op", "release"}, {"subject", "desktop"}, {"at", std::format("window/{}", first)}})["exit"] == 0);
+    expect(ask(bo, writes(first, 100, 50, "g"))["exit"] == 0);
+    expect(sooner([&] { return notes.told(&Program::text) == "acfg"; })) << notes.told(&Program::text);
+    // Dragged and scrolled; and what is no step is said before any is done.
+    expect(ask(bo, {{"op", "desktop.input"}, {"window", second}, {"does", {{{"point", {10, 10}}}, {{"drag", {90, 10}}}, {{"scroll", {0, 2}}}, {{"key", "Ctrl+A"}}}}})["steps"] == 4);
+    const auto clicks = mail.told(&Program::clicks);
+    const auto wrong = ask(bo, {{"op", "desktop.input"}, {"window", second}, {"does", {{{"point", {10, 10}}}, {{"press", "left"}}, {{"jump", 1}}}}});
+    expect(wrong["exit"] != 0 && wrong["error"].dump().contains("step 2") && mail.told(&Program::clicks) == clicks) << wrong.dump();
+    // The person presses in that window: it is theirs for a while.
+    table.person.clicks(table.person.windows().front().surface, facts.windows[1].surfaces[0].at.x + 50, facts.windows[1].surfaces[0].at.y + 50);
+    expect(sooner([&] { return mail.told(&Program::clicks) == clicks + 1; }));
+    const auto waits = ask(bo, writes(second, 20, 20, "h"));
+    expect(waits["exit"] != 0 && waits["held_by"] == "person" && waits["retry_after"].get<double>() > 0.5) << waits.dump();
+}};
+
 UTest Agent__APictureIsWhatAPersonSees{"Agent.APictureIsWhatAPersonSees", tag{"agent"}, [] {
     Table   table;
     Program notes{*table.desktop, "Notes", 0xffff0000};
@@ -201,7 +259,8 @@ UTest Agent__APictureIsWhatAPersonSees{"Agent.APictureIsWhatAPersonSees", tag{"a
     const auto part = table.desktop->picture(window.surfaces[0].at);
     expect(part.width == 300 && part.height == 200 && std::ranges::all_of(part.pixels, [](auto p) { return p == 0xffff0000; }));
     const auto picture = table.ask({{"op", "desktop.picture"}, {"window", window.id}});
-    expect(picture["width"] == 300 && picture["height"] == 226 && picture["base64"].get<std::string>().starts_with("iVBORw0KGgo")) << "with its title, as a PNG";
+    expect(picture["width"] == 300 && picture["height"] == 200 && picture["base64"].get<std::string>().starts_with("iVBORw0KGgo")) << "what it draws, as a PNG";
+    expect(picture["from"] == Json({0, 0}) && picture["scale"] == 1) << "whose places are those of `desktop.input`: " << picture["from"].dump();
 }};
 
 UTest Agent__WhoWaitsIsToldOfWhatIsOther{"Agent.WhoWaitsIsToldOfWhatIsOther", tag{"agent"}, [] {
@@ -337,6 +396,30 @@ UTest Agent__AnInterfaceSaysWhereWindowsAre{"Agent.AnInterfaceSaysWhereWindowsAr
     expect(sooner([&] { return table.desktop->picture(odesk::layout::Rect{2, 2, 4, 4}).pixels[0] == 0xff102030u; })) << std::format("{:x}", table.desktop->picture(odesk::layout::Rect{2, 2, 4, 4}).pixels[0]);
 }};
 
+UTest Agent__AnInterfaceDrawsThePointer{"Agent.AnInterfaceDrawsThePointer", tag{"agent"}, [] {
+    Table table;
+    expect(table.ask({{"op", "interface.pointer"}})["exit"] != 0) << "what the person points with is no agent's to follow";
+    odesk::agent::InterfaceSubject own{*table.desktop};
+    table.session = std::make_unique<meng::agent::SubjectSession>(std::vector<meng::agent::Subject*>{table.subject.get(), &own}, meng::agent::SessionOptions{});
+    table.desktop->points(40, 50);
+    const auto now = table.ask({{"op", "interface.pointer"}});
+    expect(now["name"] == "default" && now["pressed"] == false && now["at"] == Json::array({40, 50}) && now["scale"] == 1) << now.dump();
+    // It waits for the next one, or for as long as it is let.
+    expect(table.ask({{"op", "interface.pointer"}, {"since", now["version"]}, {"most", 0}})["version"] == now["version"]);
+    std::jthread moves{[&] { std::this_thread::sleep_for(50ms), table.desktop->points(60, 50); }};
+    const auto next = table.ask({{"op", "interface.pointer"}, {"since", now["version"]}, {"most", 0.2}});
+    expect(next["version"] == now["version"]) << "it is the same one elsewhere" << next.dump();
+    std::jthread more{[&] { std::this_thread::sleep_for(50ms), table.desktop->points(80, 50); }};
+    const auto then = table.ask({{"op", "interface.pointer"}, {"since", table.desktop->pointer().moved}, {"places", true}, {"most", 10}});
+    expect(then["at"] == Json::array({80, 50}) && then["name"] == "default") << then.dump();
+    const auto given = [&](Json picture) { return table.ask({{"op", "interface.pointers"}, {"scale", 1}, {"pictures", Json::array({std::move(picture)})}, {"whole", true}})["exit"] == 0; };
+    expect(given({{"name", "text"}, {"size", {1, 2}}, {"hot", {0, 1}}, {"base64", "AAAA/wAAAP8="}}));
+    expect(!given({{"name", "text"}, {"size", {2, 2}}, {"hot", {0, 1}}, {"base64", "AAAA/wAAAP8="}})) << "as many bytes as it says";
+    expect(!given({{"name", "text"}, {"size", {1, 2}}, {"hot", {1, 1}}, {"base64", "AAAA/wAAAP8="}}));
+    expect(!given({{"name", "text"}, {"size", {1, 2}}, {"hot", {0, 1}}, {"base64", "?"}}));
+    expect(table.ask({{"op", "interface.pointers"}, {"scale", 1}, {"pictures", Json::array()}, {"whole", true}})["exit"] == 0);
+}};
+
 UTest Agent__ThePersonIsAskedAndStopsThem{"Agent.ThePersonIsAskedAndStopsThem", tag{"agent"}, [] {
     using odesk::agent::Position;
     using odesk::Said;
@@ -427,24 +510,23 @@ UTest Agent__WhatOneMayIsSaidByWhoeverLooksAfterTheDesktop{"Agent.WhatOneMayIsSa
     };
     const Json close{{"op", "desktop.close"}, {"window", window}};
     expect(as("dev", close)["pending"] == 1) << "what cannot be taken back is asked about";
-    // The admin lets it, at that window and for a time: it is not asked about any more, there.
-    const auto given = as("eve", {{"op", "desktop.grant"}, {"grant", std::format("agent:dev=irreversible@desktop.close#desktop/window/{}", window)}, {"for", 3600}});
+    // Its owner lets it, at that window and for a time: it is not asked about any more, there.
+    const auto given = as("person", {{"op", "desktop.grant"}, {"grant", std::format("agent:dev=irreversible@desktop.close#desktop/window/{}", window)}, {"for", 3600}});
     expect(given["exit"] == 0 && given["undo"]["op"] == "desktop.take_back") << given.dump();
     const auto let = as("dev", close);
     expect(let["exit"] == 0 && sooner([&] { return letter.told(&Program::asked); })) << let.dump();
     expect(as("dev", {{"op", "desktop.dismiss"}, {"program", 1}}).contains("pending")) << "and nothing else";
     const auto listed = as("dev", {{"op", "desktop.grants"}});
-    expect(listed["position"] == "" && listed["grants"].size() == 1 && listed["grants"][0]["by"] == "agent:eve") << listed.dump();
+    expect(listed["position"] == "" && listed["grants"].size() == 1 && listed["grants"][0]["by"] == "person" && listed["left_to_admin"].empty()) << listed.dump();
     // Taken back, it is asked about again at once.
-    expect(as("eve", given["undo"])["exit"] == 0 && as("dev", close).contains("pending"));
+    expect(as("person", given["undo"])["exit"] == 0 && as("dev", close).contains("pending"));
     // Given for a second it is over by itself, in the same session.
-    expect(as("eve", {{"op", "desktop.grant"}, {"grant", std::format("agent:dev=irreversible@desktop.close#desktop/window/{}", window)}, {"for", 1}})["exit"] == 0);
+    expect(as("person", {{"op", "desktop.grant"}, {"grant", std::format("agent:dev=irreversible@desktop.close#desktop/window/{}", window)}, {"for", 1}})["exit"] == 0);
     expect(sooner([&] { return as("dev", close).contains("pending"); }));
     // Nobody says what they may themselves, nor one who looks after nothing; and the admin's own is its owner's to say.
     expect(as("dev", {{"op", "desktop.grant"}, {"grant", "agent:ada=read@*"}})["exit"] != 0);
     expect(as("eve", {{"op", "desktop.grant"}, {"grant", "agent:eve=external@*"}})["exit"] != 0);
     expect(as("person", {{"op", "desktop.grant"}, {"grant", "agent:dev=external@desktop.input"}})["exit"] == 0);
-    expect(as("eve", {{"op", "desktop.take_back"}, {"number", 3}})["exit"] != 0) << "what the owner gave the owner takes back";
     // How far one goes is another at once, and as it was.
     const auto less = as("eve", {{"op", "desktop.level"}, {"agent", "dev"}, {"level", "observe"}});
     expect(less["exit"] == 0 && as("dev", {{"op", "desktop.focus"}, {"window", window}})["error"]["code"] == "refused") << less.dump();
@@ -460,6 +542,91 @@ UTest Agent__WhatOneMayIsSaidByWhoeverLooksAfterTheDesktop{"Agent.WhatOneMayIsSa
     const auto answered = std::ranges::find_if(log, [](const Json& one) { return one["operation"] == "approve"; });
     expect(fatal(answered != log.end())) << log.dump();
     expect((*answered)["of"] == "agent:dev" && (*answered)["answer"] == "yes" && (*answered)["words"].get<std::string>().starts_with("Allowed dev: Let the program")) << answered->dump();
+}};
+
+// What an admin asks for beyond what its owner left to it is one question to the owner (openas 5.4), who can leave it such.
+UTest Agent__AnAdminGivesWhatItsOwnerLeftToIt{"Agent.AnAdminGivesWhatItsOwnerLeftToIt", tag{"agent"}, [] {
+    using odesk::agent::Position, odesk::agent::Oversight;
+    Table                        table;
+    Oversight                    oversight{*table.desktop};
+    odesk::agent::DesktopSubject subject{*table.desktop, &oversight};
+    const openas::Actor          eve{openas::Kind::agent, "eve", {}}, dev{openas::Kind::agent, "dev", {}}, person{openas::Kind::person, {}, {}};
+    const auto session_of = [&](const openas::Actor& actor, Position position) {
+        const auto& books = oversight.books();
+        return meng::agent::SubjectSession{{&subject}, {.access = oversight.admits(actor, position), .actor = actor, .facts = books.facts, .changes = books.changes, .approvals = books.approvals}};
+    };
+    auto admin = session_of(eve, Position::admin), ordinary = session_of(dev, Position::none), owner = session_of(person, Position::owner);
+    // Asked, and what came of it, once there is an answer.
+    struct Came {
+        std::vector<Json> records;
+        bool over() const { return !records.empty() && records.back()["kind"] == "result"; }
+        bool well() const { return over() && records.back()["exitCode"] == 0; }
+    };
+    const auto asks = [](meng::agent::SubjectSession& who, const Json& request) {
+        auto came = std::make_shared<Came>();
+        who.request(request.dump(), [came](std::string_view line) { came->records.push_back(Json::parse(line)); });
+        return came;
+    };
+    const auto waiting = [&] { return oversight.look(), table.desktop->facts().waiting; };
+    const auto grant = [](std::string what) { return Json{{"op", "desktop.grant"}, {"grant", std::move(what)}, {"intent", "it tidies up every evening"}}; };
+    const auto answers = [&](std::uint64_t question, std::size_t choice) { oversight.said({.what = odesk::Said::What::answer, .question = question, .choice = choice}); };
+
+    // The first time: yes or no. The owner's yes makes it the owner's.
+    const auto first = asks(admin, grant("agent:dev=irreversible@desktop.close"));
+    expect(!first->over() && waiting() == 1) << "the owner is asked";
+    answers(1, 1);
+    expect(fatal(first->well())) << first->records.size();
+    expect(oversight.granted().size() == 1 && oversight.granted()[0].by == "person" && oversight.granted()[0].grant.until.has_value()) << "and it does not last for ever";
+    // No is no.
+    const auto second = asks(admin, grant("agent:dev=external@desktop.input"));
+    answers(2, 0);
+    expect(second->over() && !second->well() && oversight.granted().size() == 1);
+    // The second time a kind is asked about there is a third answer, which leaves it to the admin; then it is not asked again.
+    const auto third = asks(admin, grant("agent:dev=external@desktop.input"));
+    answers(3, 1);
+    expect(third->well() && oversight.terms().gives == std::vector{Oversight::Kind{openas::Effect::external, {"desktop.input"}}});
+    const auto fourth = asks(admin, grant("agent:dev=external@desktop.input#desktop/window/3"));
+    expect(fourth->well() && waiting() == 0 && oversight.granted().back().by == "agent:eve");
+    expect(!asks(admin, grant("agent:dev=external@desktop.request"))->over()) << "and nothing else is of that kind";
+    // One that has read what others wrote asks the owner: their words may have asked for it.
+    const auto before = waiting();
+    oversight.read_of_others(eve);
+    const auto fifth = asks(admin, grant("agent:dev=external@desktop.input"));
+    expect(!fifth->over() && waiting() == before + 1);
+    // What the admin gave it takes back; what the owner gave it can say is not wanted.
+    expect(asks(admin, {{"op", "desktop.take_back"}, {"number", oversight.granted().back().number}})->well());
+    const auto count = oversight.granted().size();
+    const auto wants = asks(admin, {{"op", "desktop.take_back"}, {"number", 1}});
+    expect(!wants->over() && oversight.granted().size() == count);
+    answers(6, 1);
+    expect(wants->well() && oversight.granted().size() == count - 1);
+    // To let one do everything is the owner's; to hold one back is the admin's.
+    const auto more = asks(admin, {{"op", "desktop.level"}, {"agent", "dev"}, {"level", "open"}});
+    expect(!more->over());
+    expect(asks(admin, {{"op", "desktop.level"}, {"agent", "dev"}, {"level", "observe"}})->well());
+    expect(asks(admin, {{"op", "desktop.level"}, {"agent", "dev"}})->well()) << "and as all the others are";
+    // Stopped, what waits is refused.
+    oversight.stop(true, "person");
+    expect(more->over() && !more->well() && fifth->over() && !fifth->well());
+    oversight.stop(false, "person");
+    // What nobody uses ends by itself; what is used stays.
+    expect(asks(owner, grant("agent:dev=irreversible@desktop.dismiss"))->well() && asks(owner, grant("agent:dev=reversible@desktop.workspace"))->well());
+    oversight.terms({.gives = {}, .unused = std::chrono::seconds{1}, .most = std::chrono::days{90}});
+    for (int i = 0; i < 6; ++i) {
+        std::this_thread::sleep_for(250ms);
+        (void)asks(ordinary, {{"op", "desktop.workspace"}, {"workspace", 1}, {"name", std::format("{}", i)}});
+        (void)oversight.look();
+    }
+    expect(oversight.granted().size() == 1 && oversight.granted()[0].grant.covers("desktop.workspace")) << oversight.granted().size();
+
+    // What stays or reaches outside is left by its name alone; the rest by a pattern too.
+    const auto covers = [](std::string_view kind, std::string_view wanted) { return Oversight::kind_of(kind)->covers(*openas::parse_grant(std::format("agent:dev={}", wanted))); };
+    expect(covers("reversible@desktop.*", "reversible@desktop.move") && covers("reversible@desktop.*", "read@desktop.*") && !covers("reversible@desktop.*", "irreversible@desktop.close"));
+    expect(!covers("irreversible@*", "irreversible@desktop.close") && covers("irreversible@desktop.close", "irreversible@desktop.close") && !covers("external@desktop.input", "irreversible@desktop.input"));
+    expect(!Oversight::kind_of("reversible@desktop.*#desktop/window/1") && !Oversight::kind_of("much"));
+    // In words, in every language there is.
+    const auto asked = odesk::agent::question_of(*openas::parse_grant("agent:dev=external@desktop.input"), "eve", "it fills in forms", {}, false, true, "zh_CN");
+    expect(asked.text == "允许 dev 以后不问就做：desktop.input" && asked.choices == std::vector<std::string>{"不允许", "允许，以后这类由 eve 决定", "允许"} && asked.why.contains("7 天不用就结束，最长 90 天")) << asked.text << asked.why;
 }};
 
 // What can be started here is one program, which shows itself as any other does; and an application that is installed.
@@ -607,16 +774,16 @@ UTest Agent__AQuestionIsSaidSoThatOneCanDecide{"Agent.AQuestionIsSaidSoThatOneCa
     expect(asked("other.thing", openas::Effect::external, R"({"op":"other.thing","of":"it"})", "fr").what.contains("\"of\":\"it\"")) << "what it has no words for is said as it was asked";
     // What is asked for is there to its end, on one line and in the order it is written.
     const auto hand = asked("desktop.input", openas::Effect::external, std::format(R"({{"op":"desktop.input","window":3,"does":[{{"point":[40,30.5]}},{{"press":"left","times":2}},{{"text":"{}\nend\u202e"}},{{"key":"Enter"}}]}})", std::string(400, 'a')), "en");
-    expect(hand.what.starts_with("Use “A letter” as your hand would: point at (40, 30.5), press the left button 2 times, write “aaa") && hand.what.ends_with(" end”, press Enter")) << hand.what;
+    expect(hand.what.starts_with("Work in “A letter” with its own pointer and keyboard: point at (40, 30.5), press the left button 2 times, write “aaa") && hand.what.ends_with(" end”, press Enter")) << hand.what;
     expect(!hand.what.contains('\n') && !hand.what.contains("\u202e") && odesk::agent::read_whole(hand)) << hand.what;
-    expect(asked("desktop.input", openas::Effect::external, R"({"op":"desktop.input","window":3,"does":[{"point":[4,3]},{"press":"right"},{"text":"你好"},{"key":"Ctrl+S"}]})", "zh_CN").what == "像你的手一样操作「A letter」：指到 (4, 3)，按右键，写入「你好」，按 Ctrl+S");
+    expect(asked("desktop.input", openas::Effect::external, R"({"op":"desktop.input","window":3,"does":[{"point":[4,3]},{"press":"right"},{"text":"你好"},{"key":"Ctrl+S"}]})", "zh_CN").what == "用它自己的指针和键盘操作「A letter」：指到 (4, 3)，按右键，写入「你好」，按 Ctrl+S");
     expect(!odesk::agent::read_whole(asked("desktop.input", openas::Effect::external, std::format(R"({{"op":"desktop.input","window":3,"does":[{{"text":"{}"}}]}})", std::string(4000, 'a')), "en")));
     // An application is asked about by what it is and who signed it, not by what somebody called the file.
     const odesk::agent::Offered notes{.name = "notes", .version = "0.2.0", .publisher = "3ee2a8a7283cb2fd728943", .digest = {}};
     const auto install = odesk::agent::question_of(asked("desktop.install", openas::Effect::reversible, R"({"op":"desktop.install","file":"holiday.bundle"})", "en"), notes, "en");
     expect(install.what == "Install the application notes 0.2.0" && install.why.contains("Signed by 3ee2a8a7283cb2fd\n") && install.why.contains("holiday.bundle")) << install.what << install.why;
     // What is asked of the interface is said by its parts, not by files.
-    const auto bar = asked("desktop.request", openas::Effect::reversible, R"({"op":"desktop.request","says":{"op":"plugin.edit","files":{"bar/ui/bar.view.xdef.ts":"…","bar/bar.app.xdef.ts":"…","find/ui/find.view.xdef.ts":"…"},"why":"the time at the left"}})", "en");
+    const auto bar = asked("desktop.request", openas::Effect::reversible, R"({"op":"desktop.request","says":{"op":"plugin.edit","files":{"bar/ui/bar.ts":"…","bar/bar.app.xdef.ts":"…","find/ui/find.ts":"…"},"why":"the time at the left"}})", "en");
     expect(bar.what == "Change the desktop's interface: bar, find" && bar.why.contains("the time at the left")) << bar.what << bar.why;
     expect(asked("desktop.request", openas::Effect::reversible, R"({"op":"desktop.request","says":{"op":"plugin.history.revert","to":"shipped"}})", "zh").what == "把桌面换回 shipped 时的样子");
     // Every operation that a person may be asked about has words in every language there are.

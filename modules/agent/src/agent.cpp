@@ -43,8 +43,8 @@ const Facts::Program* program_of(const Facts& facts, std::uint64_t run) {
 
 std::string json(const Facts& facts, const Window& w) {
     const auto* const program = program_of(facts, w.run);
-    std::string out = std::format(R"({{"window":{},"title":{},"content":"title","program":{},"run":{},"workspace":{},"at":{},"as":"{}","shown":{},"focused":{}{})", w.id, json_text(w.title),
-                                  json_text(program ? program->name : ""), w.run, w.workspace, rect(w.at), stands(w), w.shown, w.focused, w.held ? R"(,"held":true)" : "");
+    std::string out = std::format(R"({{"window":{},"title":{},"content":"title","program":{},"run":{},"workspace":{},"screen":{},"at":{},"as":"{}","shown":{},"focused":{}{})", w.id, json_text(w.title),
+                                  json_text(program ? program->name : ""), w.run, w.workspace, w.screen, rect(w.at), stands(w), w.shown, w.focused, w.held ? R"(,"held":true)" : "");
     // What lies upon it, where there is anything: a dialog, a menu.
     if (w.surfaces.size() > 1)
         out += std::format(R"(,"upon":{})", listed(w.surfaces | std::views::drop(1), [](const Facts::Surface& s) {
@@ -60,7 +60,11 @@ std::string json(const Facts& facts) {
     const auto        current = std::ranges::find(facts.workspaces, true, &Facts::Workspace::current);
     const auto        front = std::ranges::find(facts.windows, true, &Window::focused);
     const auto* const program = front == facts.windows.end() ? nullptr : program_of(facts, front->run);
-    return std::format(R"({{"version":{},"view":"{}","screen":[{},{}],"camera":[{},{},{}],"current":{},"front":{},"trusted":{},"dark":{},"stopped":{},"waiting":{},"log":{},"remarks":{},"look_at":{},"workspaces":{},"windows":{},"programs":{},"places":{}}})", facts.version, facts.view, number(facts.screen.width), number(facts.screen.height), number(facts.camera.at.x),
+    return std::format(R"({{"version":{},"view":"{}","screen":[{},{}],"screens":{},"camera":[{},{},{}],"current":{},"front":{},"trusted":{},"dark":{},"stopped":{},"waiting":{},"log":{},"remarks":{},"look_at":{},"participants":{},"workspaces":{},"windows":{},"programs":{},"places":{}}})", facts.version, facts.view, number(facts.screen.width), number(facts.screen.height),
+                       listed(facts.screens, [](const Facts::Screen& s) {
+                           return std::format(R"({{"screen":{},"name":{},"id":{},"at":{},"density":{},"refresh":{},"workspace":{}}})", s.number, json_text(s.name), json_text(s.id), rect(s.at), number(s.density), number(s.refresh), s.workspace);
+                       }),
+                       number(facts.camera.at.x),
                        number(facts.camera.at.y), number(facts.camera.zoom), current == facts.workspaces.end() ? 0 : current->id,
                        front == facts.windows.end() ? R"({"window":0,"title":"","program":""})"
                                                     : std::format(R"({{"window":{},"title":{},"content":"title","program":{}}})", front->id, json_text(front->title), json_text(program ? program->name : "")),
@@ -68,8 +72,11 @@ std::string json(const Facts& facts) {
                        listed(facts.look_at, [](const Facts::LookAt& l) {
                            return std::format(R"({{"number":{},"who":{},"why":{},"content":"reason","window":{},"at":{},"stays":{}}})", l.number, json_text(l.who), json_text(l.why), l.window, l.at ? rect(*l.at) : "null", l.stays);
                        }),
+                       listed(facts.participants, [](const Facts::Participant& p) {
+                           return std::format(R"({{"who":{},"at":[{},{}],"window":{},"does":{},"steps":{}}})", json_text(p.who), number(p.x), number(p.y), p.window, p.does.empty() ? "null" : json_text(p.does), p.acts);
+                       }),
                        listed(facts.workspaces, [](const Facts::Workspace& w) {
-                           return std::format(R"({{"workspace":{},"name":{},"rule":"{}","windows":{},"at":{},"current":{}}})", w.id, json_text(w.name), w.rule, w.windows, rect(w.at), w.current);
+                           return std::format(R"({{"workspace":{},"name":{},"rule":"{}","windows":{},"at":{},"current":{},"screen":{}}})", w.id, json_text(w.name), w.rule, w.windows, rect(w.at), w.current, w.screen);
                        }),
                        listed(facts.windows, [&](const Window& w) { return json(facts, w); }),
                        listed(facts.programs, [](const Facts::Program& p) {
@@ -97,6 +104,58 @@ std::string plain(std::string_view text) {
     return out;
 }
 
+// What a hand is to do (`does` of `desktop.input`), all of it read before any is done.
+std::expected<std::vector<Act::Step>, std::string> steps_of(const mlibs::json::Node& does) {
+    std::vector<Act::Step> steps;
+    const auto button_of = [](std::string_view name) { return name == "left" ? opensal::button::left : name == "right" ? opensal::button::right : name == "middle" ? opensal::button::middle : 0; };
+    for (std::size_t i = 0; i < does.size(); ++i) {
+        const auto one = does[i];
+        const auto two = [&](std::string_view name) { return one[name] ? numbers(one[name], 2) : std::nullopt; };
+        if (one["point"] || one["drag"]) {
+            const auto to = two(one["drag"] ? "drag" : "point");
+            if (!to) return std::unexpected(std::format("step {}: a place is [x, y]", i));
+            const auto button = button_of(one["button"].text().value_or("left"));
+            if (!button) return std::unexpected(std::format("step {}: a button is `left`, `right` or `middle`", i));
+            if (one["drag"]) steps.push_back(Act::Drag{(*to)[0], (*to)[1], button});
+            else steps.push_back(Act::Point{(*to)[0], (*to)[1]});
+        } else if (const auto name = one["press"].text()) {
+            const auto button = button_of(*name);
+            if (!button) return std::unexpected(std::format("step {}: a press is of `left`, `right` or `middle`", i));
+            steps.push_back(Act::Press{button, static_cast<int>(std::clamp<std::int64_t>(one["times"].integer().value_or(1), 1, 3))});
+        } else if (one["scroll"]) {
+            const auto by = two("scroll");
+            if (!by) return std::unexpected(std::format("step {}: a scroll is [right, down], in steps of a wheel", i));
+            steps.push_back(Act::Scroll{std::clamp((*by)[0], -100.0, 100.0), std::clamp((*by)[1], -100.0, 100.0)});
+        } else if (const auto key = one["key"].text()) {
+            const auto chord = opensal::keys::chord_of(*key);
+            if (!chord) return std::unexpected(std::format("step {}: `{}` is no key: `Ctrl+S`, `F5`, `Left`, `a`", i, *key));
+            steps.push_back(Act::Key{chord->symbol, chord->modifiers});
+        } else if (const auto text = one["text"].text()) steps.push_back(Act::Text{std::string(*text)});
+        else return std::unexpected(std::format("step {} is none of `point`, `press`, `drag`, `scroll`, `key`, `text`", i));
+    }
+    if (steps.empty()) return std::unexpected("`does` is a list of steps");
+    return steps;
+}
+// The places it is at, as one area of what they are of; none: it says no place.
+std::optional<std::array<double, 4>> area_of(std::span<const Act::Step> steps) {
+    std::optional<std::array<double, 4>> area;    // left, top, right, bottom
+    const auto at = [&](double x, double y) { area = area ? std::array{std::min((*area)[0], x), std::min((*area)[1], y), std::max((*area)[2], x), std::max((*area)[3], y)} : std::array{x, y, x, y}; };
+    for (const auto& step : steps) {
+        if (const auto* const to = std::get_if<Act::Point>(&step)) at(to->x, to->y);
+        if (const auto* const to = std::get_if<Act::Drag>(&step)) at(to->x, to->y);
+    }
+    if (area) (*area)[2] -= (*area)[0], (*area)[3] -= (*area)[1];
+    return area;
+}
+
+// Done, and of no window: what it left, and the way back.
+void settles(Answer& answer, const Desktop& desktop, std::string_view address, std::string_view property, std::string_view value, const std::string& undo) {
+    answer.changed(address, property, "set", value);
+    if (!undo.empty()) answer.undo(undo);
+    answer.data(std::format(R"({{"version":{},"undo":{}}})", desktop.version(), undo.empty() ? "null" : undo));
+    answer.result();
+}
+
 // How the plane was looked at, as the request that looks at it so again.
 std::string looks_again(const Facts& facts) {
     if (facts.view == openwx::name(layout::View::wuxian))
@@ -114,7 +173,7 @@ bool stand(Desktop& desktop, WindowId window, std::string_view as) {
 }
 
 kernel::Card card() {
-    return {.name = "desktop", .interface_name = "opendesk.desktop@0.1", .capabilities = {.observation = true, .control = true},
+    return {.name = "desktop", .interface_name = "opendesk.desktop@0.2", .capabilities = {.observation = true, .control = true},
             .operations = desktop_catalog::catalog, .listing = desktop_catalog::listing, .guide = desktop_catalog::guide};
 }
 
@@ -156,6 +215,14 @@ std::optional<DesktopSubject::Place> DesktopSubject::place_of(const Request& req
     constexpr std::array<std::pair<std::string_view, std::string_view>, 6> kWrites{{{"desktop.focus", "focused"}, {"desktop.move", "workspace"}, {"desktop.place", "at"}, {"desktop.stand", "as"}, {"desktop.show", "current"}, {"desktop.workspace", ""}}};
     const auto        write = std::ranges::find(kWrites, std::string_view(request.op), &std::pair<std::string_view, std::string_view>::first);
     const std::string property(write == kWrites.end() ? std::string_view{} : write->second);
+    if (request.op == "desktop.input") {
+        // What it reaches of the window: who holds another part of it is not in the way.
+        const auto steps = steps_of(request["does"]);
+        auto       area = steps ? area_of(*steps) : std::nullopt;
+        auto       window = static_cast<WindowId>(request["window"].integer().value_or(0));
+        if (window == 0 && area) window = desktop_.window_at((*area)[0], (*area)[1]), area.reset();
+        return Place{.address = window ? std::format("window/{}", window) : std::string("interface"), .property = {}, .reach = {.span = {}, .region = area}};
+    }
     if (const auto window = request["window"].integer()) return Place{.address = std::format("window/{}", *window), .property = property, .reach = {}};
     if (const auto workspace = request["workspace"].integer()) return Place{.address = std::format("workspace/{}", *workspace), .property = property, .reach = {}};
     if (const auto program = request["program"].integer()) return Place{.address = std::format("program/{}", *program), .property = {}, .reach = {}};
@@ -226,6 +293,45 @@ std::expected<std::vector<kernel::DesignProperty>, std::string> DesktopSubject::
     return std::unexpected(std::format("nothing on the desktop is at `{}`", address));
 }
 
+// In a window, by a pointer and a keyboard of who asks: the person's are not touched (`Desktop::act`).
+void DesktopSubject::inputs(const Window* window, const Request& request, Answer& answer) {
+    auto steps = steps_of(request["does"]);
+    if (!steps) return answer.fail(openas::error_code::invalid_argument, steps.error());
+    const auto count = steps->size();
+    const auto act = desktop_.act({.who = openas::short_form(request.actor), .window = window ? window->id : 0, .steps = *std::move(steps)});
+    works_.push_back({.act = act, .version = 0, .steps = count, .answer = answer.later()});
+    worked();
+}
+// Those that are over are answered.
+void DesktopSubject::worked() {
+    std::erase_if(works_, [&](Works& one) {
+        const auto came = desktop_.acted(one.act);
+        if (!came) return false;
+        auto&      answer = one.answer;
+        const auto address = came->window ? std::format("window/{}", came->window) : std::string("interface");
+        if (came->steps) answer.changed(address, "input", "set", std::format("{}", came->steps));
+        const auto facts = desktop_.facts();
+        const auto now = std::ranges::find(facts.windows, came->window, &Window::id);
+        if (came->why.empty()) {
+            answer.data(std::format(R"({{"version":{},"steps":{},"window":{},"undo":null}})", facts.version, came->steps, now == facts.windows.end() ? "null" : json(facts, *now)));
+            answer.result();
+            return true;
+        }
+        const auto how_far = came->steps ? std::format(" ({} of {} steps were done)", came->steps, one.steps) : std::string{};
+        if (came->person) {
+            answer.data(std::format(R"({{"held_by":"person","steps":{},"retry_after":{:.3f}}})", came->steps, came->again.count()));
+            answer.fail(openas::error_code::refused, std::format("{}: try again after {:.2f} s{}", came->why, came->again.count(), how_far), openas::exit_code::failed,
+                        R"([{"why":"what the program can do by its own operations needs no hand","request":{"op":"desktop.request","says":{"op":"describe"}}}])");
+        } else {
+            answer.data(std::format(R"({{"steps":{}}})", came->steps));
+            answer.fail(openas::error_code::failed, std::format("{}{}", came->why, how_far), openas::exit_code::failed,
+                        came->window ? std::format(R"([{{"why":"how that window is now","request":{{"op":"desktop.picture","window":{}}}}},{{"why":"to have it shown","request":{{"op":"desktop.focus","window":{}}}}}])", came->window, came->window)
+                                     : std::string(R"([{"why":"the windows there are","request":{"op":"desktop.state"}}])"));
+        }
+        return true;
+    });
+}
+
 void DesktopSubject::operate(std::string_view operation, const Request& request, Answer& answer) {
     const Facts facts = desktop_.facts();
     const auto  wrong = [&](std::string_view text) { answer.fail(openas::error_code::invalid_argument, text); };
@@ -294,17 +400,30 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
         return answer.result();
     }
     if (operation == "desktop.picture") {
+        // Of a window: what it draws, and what hangs out of it, a menu; with where that begins, for who points there next.
         std::optional<layout::Rect> region;
-        if (window) region = window->at;
+        layout::Rect                drawn;
+        if (window && !window->surfaces.empty()) {
+            drawn = window->surfaces.front().at;
+            const auto left = std::ranges::min(window->surfaces, {}, [](const auto& s) { return s.at.x; }).at.x, top = std::ranges::min(window->surfaces, {}, [](const auto& s) { return s.at.y; }).at.y;
+            double     right = 0, bottom = 0;
+            for (const auto& s : window->surfaces) right = std::max(right, s.at.x + s.at.width), bottom = std::max(bottom, s.at.y + s.at.height);
+            region = layout::Rect{left, top, right - left, bottom - top};
+        }
+        if (const auto one = request["screen"]) {
+            const auto of = std::ranges::find(facts.screens, static_cast<std::uint32_t>(one.integer().value_or(0)), &Facts::Screen::number);
+            if (of == facts.screens.end()) return wrong("`screen` is the number of one in `screens` of desktop.state");
+            region = of->at;
+        }
         if (const auto given = request["region"]) {
             const auto four = numbers(given, 4);
             if (!four || (*four)[2] <= 0 || (*four)[3] <= 0) return wrong("a region is [x, y, width, height], logical pixels");
             region = layout::Rect{(*four)[0], (*four)[1], (*four)[2], (*four)[3]};
         }
-        auto       picture = desktop_.picture(region);
+        auto       picture = desktop_.picture(region, window ? window->id : 0);
         const auto png = osal::png({.width = static_cast<std::uint32_t>(picture.width), .height = static_cast<std::uint32_t>(picture.height), .pixels = std::move(picture.pixels)});
         if (picture.width <= 0 || picture.height <= 0) return wrong("nothing of the screen is there");
-        answer.data(std::format(R"({{"version":{},"width":{},"height":{},"mime":"image/png","base64":"{}"}})", facts.version, picture.width, picture.height, mlibs::base64::encode(std::span(reinterpret_cast<const std::uint8_t*>(png.data()), png.size()))));
+        answer.data(std::format(R"({{"version":{},"width":{},"height":{},"from":[{},{}],"scale":{},"mime":"image/png","base64":"{}"}})", facts.version, picture.width, picture.height, number(region ? region->x - drawn.x : 0), number(region ? region->y - drawn.y : 0), number(region ? picture.width / region->width : picture.width / facts.screen.width), mlibs::base64::encode(std::span(reinterpret_cast<const std::uint8_t*>(png.data()), png.size()))));
         return answer.result();
     }
     if (operation == "desktop.request") {
@@ -345,9 +464,24 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
     }
     if (operation == "desktop.show") {
         const auto to = request["workspace"].integer();
+        const auto on = request["screen"].integer().value_or(0);
+        const auto screen = std::ranges::find(facts.screens, static_cast<std::uint32_t>(on), &Facts::Screen::number);
+        if (on != 0 && screen == facts.screens.end()) return wrong("`screen` is the number of one in `screens` of desktop.state");
         desktop_.step_back(false);
-        if (!to || !desktop_.show(static_cast<int>(std::clamp<std::int64_t>(*to, 0, 1000)))) return wrong("a workspace is 1 to 9");
-        return done("", "shows", std::format("{}", *to), looks_again(facts));
+        if (!to || !desktop_.show(static_cast<int>(std::clamp<std::int64_t>(*to, 0, 1000)), static_cast<std::uint32_t>(on))) return wrong("a workspace is 1 to 9");
+        return done("", "shows", std::format("{}", *to), on == 0 || screen == facts.screens.begin() ? looks_again(facts) : std::format(R"({{"op":"desktop.show","workspace":{},"screen":{}}})", screen->workspace, on));
+    }
+    if (operation == "desktop.screen") {
+        const auto screen = std::ranges::find(facts.screens, static_cast<std::uint32_t>(request["screen"].integer().value_or(0)), &Facts::Screen::number);
+        const auto at = numbers(request["at"], 2);
+        const bool first = request["first"].boolean().value_or(false);
+        if (screen == facts.screens.end()) return wrong("`screen` is the number of one in `screens` of desktop.state");
+        if ((request["at"] && !at) || (!at && !first)) return wrong("`at` is [x, y], where its top left lies beside the first; or `first` is true");
+        const auto& was = facts.screens.front();
+        const auto  back = first && screen != facts.screens.begin() ? std::format(R"({{"op":"desktop.screen","screen":{},"first":true}})", was.number)
+                                                                    : std::format(R"({{"op":"desktop.screen","screen":{},"at":[{},{}]}})", screen->number, number(screen->at.x), number(screen->at.y));
+        desktop_.put_screen(screen->number, at ? std::optional(layout::Point{(*at)[0], (*at)[1]}) : std::nullopt, first);
+        return done(std::format("screen/{}", screen->number), first ? "first" : "at", first ? "true" : std::format("[{},{}]", (*at)[0], (*at)[1]), back);
     }
     if (operation == "desktop.overview") {
         if (const auto camera = request["camera"]) {
@@ -431,8 +565,12 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
         if (std::ranges::any_of(choices, [](const std::string& each) { return each.size() > 100 || each.contains('\n'); })) return wrong("an answer is one line of at most 100 bytes");
         if (!oversight_) return answer.fail(openas::error_code::not_found, "nobody is there to be asked");
         const auto most = std::clamp(request["most"].number().value_or(600), 1.0, 3600.0);
-        return oversight_->ask({.actor = request.actor, .text = text, .why = why, .choices = std::move(choices),
-                                .until = std::chrono::steady_clock::now() + std::chrono::milliseconds{std::llround(most * 1e3)}, .answer = answer.later()});
+        return oversight_->ask({.actor = request.actor, .text = std::string(text), .why = why, .choices = choices, .until = std::chrono::steady_clock::now() + std::chrono::milliseconds{std::llround(most * 1e3)},
+                                .then = [choices, one = std::make_shared<Answer>(answer.later())](Oversight::Chosen chosen) {
+                                    if (!chosen && chosen.error() == Oversight::None::stopped) return one->fail(openas::error_code::refused, "the person stopped the agents");
+                                    one->data(chosen ? std::format(R"({{"choice":{},"text":{}}})", *chosen, json_text(choices[*chosen])) : std::string(R"({"unanswered":true})"));
+                                    one->result();
+                                }});
     }
     if (operation == "desktop.level") {
         if (!oversight_) return answer.fail(openas::error_code::not_found, "no agent works here");
@@ -440,17 +578,23 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
         const auto given = request["level"].text();
         const auto level = given ? control::parse_level(*given) : std::nullopt;
         if (given && !level) return wrong("a level is `observe`, `propose`, `edit` or `open`");
-        const auto was = oversight_->level(request.actor, name, level);
-        if (!was) return answer.fail(openas::error_code::refused, was.error());
-        const auto says = [&](std::optional<control::Level> one) { return std::format(R"({{"op":"desktop.level","agent":{}{}}})", json_text(name), one ? std::format(R"(,"level":"{}")", control::level_name(*one)) : std::string{}); };
-        return done(std::format("agent/{}", name), "level", level ? json_text(control::level_name(*level)) : std::string("null"), says(*was));
+        const auto says = [name = std::string(name)](std::optional<control::Level> one) { return std::format(R"({{"op":"desktop.level","agent":{}{}}})", json_text(name), one ? std::format(R"(,"level":"{}")", control::level_name(*one)) : std::string{}); };
+        return oversight_->level(request.actor, name, level, [this, level, says, address = std::format("agent/{}", name), one = std::make_shared<Answer>(answer.later())](const std::expected<std::optional<control::Level>, std::string>& was) {
+            if (!was) return one->fail(openas::error_code::refused, was.error());
+            settles(*one, desktop_, address, "level", level ? json_text(control::level_name(*level)) : std::string("null"), says(*was));
+        });
     }
     if (operation == "desktop.grants" || operation == "desktop.grant" || operation == "desktop.take_back") {
         if (!oversight_) return answer.fail(openas::error_code::not_found, "no agent works here");
-        const auto written = [](const Oversight::Given& each) { return std::format(R"({{"number":{},"grant":{},"by":{}}})", each.number, json_text(openas::format(each.grant)), json_text(each.by)); };
-        const auto refused = [&](std::string_view why) { answer.fail(openas::error_code::refused, why, openas::exit_code::failed, R"([{"why":"who may what here","request":{"op":"desktop.grants"}}])"); };
+        const auto written = [](const Oversight::Given& each) {
+            return std::format(R"({{"number":{},"grant":{},"by":{},"used":{}}})", each.number, json_text(openas::format(each.grant)), json_text(each.by), std::chrono::duration_cast<std::chrono::seconds>(each.used.time_since_epoch()).count());
+        };
+        const auto later = [&] { return std::make_shared<Answer>(answer.later()); };
+        const auto refused = [](Answer& one, std::string_view why) { one.fail(openas::error_code::refused, why, openas::exit_code::failed, R"([{"why":"who may what here","request":{"op":"desktop.grants"}}])"); };
         if (operation == "desktop.grants") {
-            answer.data(std::format(R"({{"you":{},"position":{},"grants":{}}})", json_text(openas::short_form(request.actor)), json_text(name_of(oversight_->position_of(request.actor))), listed(oversight_->granted(), written)));
+            answer.data(std::format(R"({{"you":{},"position":{},"grants":{},"left_to_admin":{},"ends_unused":{}}})", json_text(openas::short_form(request.actor)), json_text(name_of(oversight_->position_of(request.actor))), listed(oversight_->granted(), written),
+                                    listed(oversight_->terms().gives, [](const Oversight::Kind& each) { return json_text(openas::format({.actor = {openas::Kind::agent, "any", {}}, .effect = each.effect, .scope = each.scope, .places = {}, .until = {}, .runs = {}, .answers = {}}).substr(10)); }),
+                                    oversight_->terms().unused.count()));
             return answer.result();
         }
         if (operation == "desktop.grant") {
@@ -460,13 +604,16 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
                 if (*seconds < 1 || *seconds > 86400.0 * 365) return wrong("`for` is in seconds, at most a year");
                 what->until = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()) + std::chrono::seconds{std::llround(*seconds)};
             }
-            const auto number = oversight_->grant(request.actor, *std::move(what));
-            if (!number) return refused(number.error());
-            return done(std::format("grant/{}", *number), "grant", json_text(openas::format(oversight_->granted().back().grant)), std::format(R"({{"op":"desktop.take_back","number":{}}})", *number));
+            const auto why = std::string(request["intent"].text().value_or(request["why"].text().value_or("")));
+            return oversight_->grant(request.actor, *std::move(what), why, [this, refused, one = later()](const std::expected<Oversight::Given, std::string>& given) {
+                if (!given) return refused(*one, given.error());
+                settles(*one, desktop_, std::format("grant/{}", given->number), "grant", json_text(openas::format(given->grant)), std::format(R"({{"op":"desktop.take_back","number":{}}})", given->number));
+            });
         }
-        const auto was = oversight_->take_back(request.actor, static_cast<std::uint64_t>(std::max<std::int64_t>(0, request["number"].integer().value_or(0))));
-        if (!was) return refused(was.error());
-        return done(std::format("grant/{}", was->number), "grant", "null", std::format(R"({{"op":"desktop.grant","grant":{}}})", json_text(openas::format(was->grant))));
+        return oversight_->take_back(request.actor, static_cast<std::uint64_t>(std::max<std::int64_t>(0, request["number"].integer().value_or(0))), [this, refused, one = later()](const std::expected<Oversight::Given, std::string>& was) {
+            if (!was) return refused(*one, was.error());
+            settles(*one, desktop_, std::format("grant/{}", was->number), "grant", "null", std::format(R"({{"op":"desktop.grant","grant":{}}})", json_text(openas::format(was->grant))));
+        });
     }
     if (operation == "desktop.stop" || operation == "desktop.go_on") {
         if (!oversight_) return answer.fail(openas::error_code::not_found, "no agent works here");
@@ -487,47 +634,7 @@ void DesktopSubject::operate(std::string_view operation, const Request& request,
     }
     if (operation == "desktop.start") return starts(facts, request, answer);
     if (operation == "desktop.install" || operation == "desktop.previous" || operation == "desktop.uninstall") return installs(operation, request, answer);
-    if (operation == "desktop.input") {
-        const auto does = request["does"];
-        // All of it is read before any is done.
-        std::vector<std::function<void()>> steps;
-        double left = 0, top = 0;
-        if (window && !window->surfaces.empty()) left = window->surfaces.front().at.x, top = window->surfaces.front().at.y;
-        const auto strikes = [&](opensal::keys::Stroke stroke, std::uint32_t modifiers) {
-            steps.push_back([this, stroke, modifiers] {
-                constexpr std::array<std::pair<std::uint32_t, std::uint32_t>, 4> kHeld{{{opensal::mod::ctrl, 29}, {opensal::mod::shift, 42}, {opensal::mod::alt, 56}, {opensal::mod::super, 125}}};
-                const auto held = modifiers | (stroke.shift ? opensal::mod::shift : 0);
-                for (const auto& [mod, code] : kHeld)
-                    if (held & mod) desktop_.strikes(code, true);
-                desktop_.strikes(stroke.code, true), desktop_.strikes(stroke.code, false);
-                for (const auto& [mod, code] : kHeld | std::views::reverse)
-                    if (held & mod) desktop_.strikes(code, false);
-            });
-        };
-        for (std::size_t i = 0; i < does.size(); ++i) {
-            const auto one = does[i];
-            if (const auto to = one["point"]) {
-                const auto two = numbers(to, 2);
-                if (!two) return wrong("a point is [x, y]");
-                steps.push_back([this, x = left + (*two)[0], y = top + (*two)[1]] { desktop_.points(x, y); });
-            } else if (const auto button = one["press"].text()) {
-                const auto code = *button == "left" ? opensal::button::left : *button == "right" ? opensal::button::right : *button == "middle" ? opensal::button::middle : 0;
-                if (!code) return wrong("a press is of `left`, `right` or `middle`");
-                for (auto times = std::clamp<std::int64_t>(one["times"].integer().value_or(1), 1, 3); times > 0; --times)
-                    steps.push_back([this, code] { desktop_.presses(code, true), desktop_.presses(code, false); });
-            } else if (const auto key = one["key"].text()) {
-                const auto chord = opensal::keys::chord_of(*key);
-                const auto stroke = chord ? opensal::keys::stroke_of(chord->symbol) : std::nullopt;
-                if (!stroke) return wrong(std::format("`{}` is no key: `Ctrl+S`, `F5`, `Left`, `a`", *key));
-                strikes(*stroke, chord->modifiers);
-            } else if (const auto text = one["text"].text()) steps.push_back([this, words = std::string(*text)] { desktop_.writes(words); });
-            else return wrong(std::format("step {} is none of `point`, `press`, `key`, `text`", i));
-        }
-        if (steps.empty()) return wrong("`does` is a list of steps");
-        if (window) desktop_.focus(window->id);
-        for (const auto& step : steps) step();
-        return done(window ? place_of(*window) : std::string(), "input", std::format("{}", steps.size()), "");
-    }
+    if (operation == "desktop.input") return inputs(window, request, answer);
     answer.fail(openas::error_code::not_found, std::format("the desktop has no operation `{}`", operation));
 }
 
@@ -751,6 +858,7 @@ void DesktopSubject::poll() {
         });
     }
     ends();
+    worked();
     for (std::size_t index = 0; index < conversations_.size(); ++index) hears(*conversations_[index]);    // hearing one may begin another
     std::erase_if(conversations_, [now = std::chrono::steady_clock::now()](const auto& one) { return one->asked.empty() && (one->inbox->over() || now - one->used > kIdle); });
     if (waits_.empty()) return;
@@ -792,8 +900,17 @@ std::optional<std::chrono::steady_clock::time_point> DesktopSubject::next() cons
 
 // ── the interface ──
 
+namespace {
+
+std::uint64_t version_of(const Desktop::PointerNow& pointer, bool places) { return places ? pointer.moved : pointer.version; }
+std::string told(const Desktop::PointerNow& pointer, bool places) {
+    return std::format(R"({{"version":{},"name":{},"pressed":{},"sought":{},"screen":{},"scale":{},"at":[{},{}]}})", version_of(pointer, places), json_text(pointer.name), pointer.pressed, pointer.sought, pointer.screen, number(pointer.scale), number(pointer.at.x), number(pointer.at.y));
+}
+
+}  // namespace
+
 InterfaceSubject::InterfaceSubject(Desktop& desktop)
-    : Carded{{.name = "interface", .interface_name = "opendesk.interface@0.1", .capabilities = {.observation = false, .control = true}, .operations = interface_catalog::catalog,
+    : Carded{{.name = "interface", .interface_name = "opendesk.interface@0.2", .capabilities = {.observation = false, .control = true}, .operations = interface_catalog::catalog,
               .listing = interface_catalog::listing, .guide = interface_catalog::guide}},
       desktop_{desktop} {}
 std::uint64_t InterfaceSubject::state_hash() const { return 0; }
@@ -837,7 +954,51 @@ void InterfaceSubject::operate(std::string_view operation, const Request& reques
         desktop_.style(style);
         return answer.result();
     }
+    if (operation == "interface.pointer") {
+        const auto since = request["since"].integer();
+        const bool places = request["places"].boolean().value_or(false);
+        const auto now = desktop_.pointer();
+        if (!since || static_cast<std::uint64_t>(*since) != version_of(now, places)) {
+            answer.data(told(now, places));
+            return answer.result();
+        }
+        const auto most = std::clamp(request["most"].number().value_or(30), 0.0, 60.0);
+        waits_.push_back({version_of(now, places), places, std::chrono::steady_clock::now() + std::chrono::microseconds{std::llround(most * 1e6)}, answer.later()});
+        return;
+    }
+    if (operation == "interface.pointers") {
+        const auto pictures = request["pictures"];
+        std::vector<Desktop::PointerPicture> all;
+        for (std::size_t i = 0; i < pictures.size(); ++i) {
+            const auto each = pictures[i];
+            const auto size = numbers(each["size"], 2), hot = numbers(each["hot"], 2);
+            const auto bytes = mlibs::base64::decode(each["base64"].text().value_or(""));
+            if (!size || !hot || !bytes || std::ranges::any_of(*size, [](double side) { return side < 1 || side > 256; }) || std::ranges::any_of(*hot, [](double at) { return at < 0; }) || bytes->size() != static_cast<std::size_t>((*size)[0]) * static_cast<std::size_t>((*size)[1]) * 4)
+                return wrong("a pointer is {name, size: [width, height], hot: [x, y], base64}, four bytes a pixel, 256 a side at the most");
+            Desktop::PointerPicture one{std::string(each["name"].text().value_or("")), static_cast<std::uint32_t>((*size)[0]), static_cast<std::uint32_t>((*size)[1]), static_cast<std::uint32_t>((*hot)[0]), static_cast<std::uint32_t>((*hot)[1]), {}};
+            one.pixels.resize(bytes->size() / 4);
+            std::memcpy(one.pixels.data(), bytes->data(), bytes->size());
+            all.push_back(std::move(one));
+        }
+        if (!desktop_.pointers(request["scale"].number().value_or(1), std::move(all), request["whole"].boolean().value_or(false), request["moves"].boolean().value_or(false))) return wrong("a pointer has a name, and a point within it");
+        return answer.result();
+    }
     answer.fail(openas::error_code::not_found, std::format("the interface has no operation `{}`", operation));
+}
+void InterfaceSubject::poll() {
+    if (waits_.empty()) return;
+    const auto now = desktop_.pointer();
+    const auto moment = std::chrono::steady_clock::now();
+    std::erase_if(waits_, [&](Waits& one) {
+        if (one.since == version_of(now, one.places) && moment < one.until) return false;
+        one.answer.data(told(now, one.places));
+        one.answer.result();
+        return true;
+    });
+}
+std::optional<std::chrono::steady_clock::time_point> InterfaceSubject::next() const {
+    if (waits_.empty()) return std::nullopt;
+    return std::ranges::min(waits_, {}, &Waits::until).until;
 }
 
 std::shared_ptr<control::Access> access(control::Level level) { return std::make_shared<control::Access>(control::policy_of(level, {})); }

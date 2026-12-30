@@ -69,4 +69,42 @@ std::vector<Rect> spread(const std::vector<Rect>& windows, Rect area, double gap
     return rs;
 }
 
+std::vector<Point> together(std::span<const Rect> wanted) {
+    constexpr double kShared = 64;      // of an edge, at the least, or all of a shorter one
+    std::vector<Rect> placed;
+    // Within a hair of each other they touch.
+    const auto free = [&](const Rect& r) {
+        return std::ranges::none_of(placed, [&](const Rect& o) { return detail::overlaps({r.x + 0.01, r.y + 0.01, r.width - 0.02, r.height - 0.02}, o); });
+    };
+    for (const auto& want : wanted) {
+        if (placed.empty()) {
+            placed.push_back(want);
+            continue;
+        }
+        std::optional<Rect> best;
+        double least = std::numeric_limits<double>::infinity();
+        const auto may = [&](double x, double y) {
+            const Rect r { x, y, want.width, want.height };
+            if (const double way = std::hypot(x - want.x, y - want.y); way < least && free(r)) best = r, least = way;
+        };
+        for (const auto& o : placed) {
+            const double down = std::min({kShared, want.height, o.height}), along = std::min({kShared, want.width, o.width});
+            for (const double x : {o.x - want.width, o.x + o.width}) {
+                may(x, std::clamp(want.y, o.y - want.height + down, o.y + o.height - down));
+                may(x, o.y);
+            }
+            for (const double y : {o.y - want.height, o.y + o.height}) {
+                may(std::clamp(want.x, o.x - want.width + along, o.x + o.width - along), y);
+                may(o.x, y);
+            }
+        }
+        if (!best) {                    // past all of them there is always room
+            const auto last = std::ranges::max_element(placed, {}, [](const Rect& o) { return o.x + o.width; });
+            best = Rect{last->x + last->width, last->y, want.width, want.height};
+        }
+        placed.push_back(*best);
+    }
+    return placed | std::views::transform([](const Rect& r) { return Point{r.x, r.y}; }) | std::ranges::to<std::vector>();
+}
+
 }  // namespace xdesk::layout

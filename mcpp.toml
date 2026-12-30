@@ -39,7 +39,7 @@ discover = ["tests/**/*.cpp"]
 [dev-dependencies]
 mcpplibs.mtest = { version = "0.11.7", override = true }  # one for the whole graph: luban.testkit still asks for 0.11.6
 nlohmann.json  = "3.12.0"
-openwx         = { path = "modules/openwx" }
+openwx.openwx  = { path = "modules/openwx" }
 xdesk-base     = { path = "modules/base" }
 xdesk-layout   = { path = "modules/layout" }
 opensal-wlr    = { path = "modules/opensal-wlr" }

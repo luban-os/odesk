@@ -104,12 +104,12 @@ static UTest cases{"odesk-shell", [] {
         Runs runs{os::fs::from_utf8(*program)};
         expect(fatal(runs.sooner([&] { return runs.asks({{"op", "plugin.sources"}})["exit"] == 0; }))) << runs.asks({{"op", "plugin.sources"}}).dump();
         const auto was = runs.sees(5, 500);
-        const auto edited = runs.asks({{"op", "plugin.edit"}, {"path", "ground/ui/ground.view.xdef.ts"}, {"find", R"(pointer_events: "none" },)"}, {"put", R"(pointer_events: "none", background: "#204030" },)"}, {"why", "a calm ground"}});
+        const auto edited = runs.asks({{"op", "plugin.edit"}, {"path", "ground/ui/ground.ts"}, {"find", R"(pointerEvents: "none" },)"}, {"put", R"(pointerEvents: "none", background: "#204030" },)"}, {"why", "a calm ground"}});
         expect(fatal(edited["exit"] == 0)) << edited.dump();
         expect(runs.sooner([&] { return runs.sees(5, 500) == 0x204030; })) << std::format("{:06x}", runs.sees(5, 500));
-        expect(os::fs::read(plugins() / "ground" / "ui" / "ground.view.xdef.ts").value_or("").find("#204030") == std::string::npos) << "what is shipped is as it was";
+        expect(os::fs::read(plugins() / "ground" / "ui" / "ground.ts").value_or("").find("#204030") == std::string::npos) << "what is shipped is as it was";
         // What would not be shown is refused, and nothing is other.
-        expect(runs.asks({{"op", "plugin.edit"}, {"path", "ground/ui/ground.view.xdef.ts"}, {"find", "time.text"}, {"put", "nothing.text"}})["exit"] != 0 && runs.sees(5, 500) == 0x204030);
+        expect(runs.asks({{"op", "plugin.edit"}, {"path", "ground/ui/ground.ts"}, {"find", "time.text"}, {"put", "nothing.text"}})["exit"] != 0 && runs.sees(5, 500) == 0x204030);
         // The strip everything is found by: a person is asked, and nothing is done until they answer.
         const auto bar = runs.asks({{"op", "plugin.edit"}, {"path", "bar/bar.app.xdef.ts"}, {"find", "Nothing is open"}, {"put", "Nothing here"}});
         expect(bar.contains("pending") && bar["exit"] != 0) << bar.dump();

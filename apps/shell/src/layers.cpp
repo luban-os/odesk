@@ -24,6 +24,7 @@ using omui::Element;
 using omui::Row;
 using omui::Value;
 
+constexpr std::array<std::string_view, 2> kTheme{"neutral", "compact"};
 constexpr std::array<std::string_view, 7> kLists{"windows", "workspaces", "programs", "agents", "log", "past", "notices"};
 
 constexpr auto kWhole = mlibs::layout::Length::percent(100);
@@ -52,6 +53,7 @@ struct Interface::State {
     workbench::PluginHost  plugins;
     std::unique_ptr<workbench::PluginDesign> design;
     std::unique_ptr<omui::app::Places>       beneath, above;    // what stands in each layer
+    std::unique_ptr<PointerView>             pointer_view;
     Desk*                  desk { nullptr };
     Facts                  facts;
     Ways                   ways;
@@ -65,6 +67,7 @@ struct Interface::State {
     omui::Signal<Value>       time = omui::signal<Value>(Value{}.set("hours", 0).set("minutes", 0).set("text", std::string{}));
     omui::Signal<Value>       open = omui::signal<Value>(Value(std::string{}));
     omui::Signal<Value>       room = omui::signal<Value>(Value{}.set("start", 0).set("end", 0));
+    omui::Signal<Value>       pointer = omui::signal<Value>(Value{}.set("name", std::string("default")).set("pressed", false).set("sought", false).set("x", 0).set("y", 0));
     omui::Signal<Value>       then = omui::signal<Value>(moment_of(0, 0));
     std::vector<Value>        done;                   // `desktop.log`, the latest last
     std::uint64_t             read { 0 };             // its last number
@@ -275,15 +278,21 @@ struct Interface::State {
                     if (name == "open") return open;
                     if (name == "room") return room;
                     if (name == "then") return then;
+                    if (name == "pointer") return pointer;
                     return std::nullopt;
                 },
                 .models = {kLists.begin(), kLists.end()},
                 .trouble = [this](std::string what) { trouble(std::move(what)); },
                 .keeps = &runtime == &over});
         };
-        beneath = places_of(ground, {"desk/ground"}), above = places_of(over, {"desk/bar", "desk/find", "desk/views", "desk/notices"});
+        beneath = places_of(ground, {"desk/ground"}), above = places_of(over, {"desk/bar", "desk/find", "desk/views", "desk/notices", "desk/pointer_effects"});
+        pointer_view = std::make_unique<PointerView>(over, plugins, [this](std::string what) { trouble(std::move(what)); });
+        pointer_view->on_another([this] {
+            if (!worn.empty()) dresses_agents();
+        });
+        plugins.on_apps([this] { follows_pointer(); });
         if (options.own.empty()) return;
-        const auto shows = [this](const workbench::PluginEntry& plugin) { return beneath->shows(plugin.manifest, plugin.directory).and_then([&] { return above->shows(plugin.manifest, plugin.directory); }); };
+        const auto shows = [this](const workbench::PluginEntry& plugin) { return beneath->shows(plugin.manifest, plugin.directory).and_then([&] { return above->shows(plugin.manifest, plugin.directory); }).and_then([&] { return pointer_view->shows(plugin.manifest, plugin.directory); }); };
         design = std::make_unique<workbench::PluginDesign>(plugins, options.own, workbench::DesignOptions{.history = {}, .shows = shows, .commits = true,
             // A version of the desktop is its interface and how it stands.
             .beside = workbench::Beside{.path = std::string(kStands),
@@ -298,6 +307,31 @@ struct Interface::State {
             if (const auto follows = design->follows(options.plugins.front()); !follows) trouble(follows.error());
         beneath->stand(), above->stand();
         for (auto* const runtime : {&ground, &over}) runtime->add_subject(*design);    // a program is read by the first of its windows (opensal §13)
+    }
+    // ── the person's pointer ──
+
+    // Asked for where a plugin draws it, and where it is only where one draws what goes with it.
+    void follows_pointer() {
+        if (!desk) return;
+        const auto draws = [&](std::string_view place) { return std::ranges::any_of(plugins.apps(), [&](const auto& one) { return one.runs && std::ranges::contains(omui::app::views_of(*one.app), place, &omui::app::Placed::place); }); };
+        const bool goes_with = draws("desk/pointer_effects");
+        if (goes_with || draws("desk/pointer")) desk->follow_pointer(goes_with);
+    }
+    void told(const PointerNow& now) {
+        pointer_view->told(now);
+        pointer.set(Value{}.set("name", now.name).set("pressed", now.pressed).set("sought", now.sought).set("x", now.x).set("y", now.y));
+    }
+    // A window has all of the interface's screen: the bar is out of its way, until a person opens a view.
+    [[nodiscard]] bool filled() const {
+        const Value       all = state.get();
+        const auto* const windows = all.get("windows");
+        const auto* const screens = all.get("screens");
+        const auto        ours = [&](const Value& window) { return !screens || !screens->list() || screens->list()->empty() || number_of(window, "screen") == number_of(screens->list()->front(), "screen"); };
+        const auto        fills = [&](const Value& window) {
+            const auto* const shown = window.get("shown");
+            return shown && shown->as_bool() && text_of(window, "as") == "fullscreen" && ours(window);
+        };
+        return open.get().as_string().empty() && text_of(all, "view") == "workspace" && windows && windows->list() && std::ranges::any_of(*windows->list(), fills);
     }
     // Where a view draws nothing, what lies beneath is pressed.
     static std::vector<Element> all_at(omui::app::Places& places, std::string_view place, std::string_view id = {}) {
@@ -347,7 +381,7 @@ struct Interface::State {
         return omui::stack({.id = "over", .width = kWhole, .height = kWhole},
                            {ways_frames(), outlines(),
                             omui::column({.id = "over.page", .width = kWhole, .height = kWhole},
-                                         {omui::column({.id = "bar", .width = kWhole, .height = static_cast<float>(options.bar), .shrink = 0.0f}, {omui::dynamic([this] { return all_at(*above, "desk/bar"); })}),
+                                         {omui::column({.id = "bar", .width = kWhole, .height = static_cast<float>(options.bar), .shrink = 0.0f}, {omui::dynamic([this] { return filled() ? std::vector<Element>{} : all_at(*above, "desk/bar"); })}),
                                           omui::stack({.id = "views", .width = kWhole, .min_height = 0.0f, .grow = 1.0f},
                                                       {omui::dynamic([this] {
                                                            const auto which = std::string(open.get().as_string());
@@ -356,7 +390,9 @@ struct Interface::State {
                                                            out.append_range(all_at(*above, "desk/views", which));
                                                            return out;
                                                        }),
-                                                       omui::dynamic([this] { return all_at(*above, "desk/notices"); })})})});
+                                                       omui::dynamic([this] { return all_at(*above, "desk/notices"); })})}),
+                            // What goes with the pointer, over everything and in nobody's way.
+                            omui::stack({.id = "pointer.effects", .width = kWhole, .height = kWhole}, {omui::dynamic([this] { return above->at("desk/pointer_effects"); })}).prop("pointer_events", omui::Prop<std::string>(std::string("none")))});
     }
     Element lower() {
         return omui::stack({.id = "ground", .width = kWhole, .height = kWhole}, {omui::dynamic([this] { return all_at(*beneath, "desk/ground"); })});
@@ -386,10 +422,15 @@ struct Interface::State {
                         if (const auto* const number = each.get(key)) rows.push_back({std::format("{}-{}", key, number->as_int()), each});
                 put(name, rows);
             }
-            shows_agents(), shows_notices();
+            shows_agents(), shows_notices(), shows_pointers();
         });
         if (const auto log = static_cast<std::uint64_t>(number_of(facts.all, "log")); log != asked_log) asked_log = log, reads_log();
         if (looks_back()) reads_past();
+        std::vector<double> scales;
+        if (const auto* const screens = facts.all.get("screens"); screens && screens->list())
+            for (const auto& each : *screens->list()) scales.push_back(std::max(0.5, number_of(each, "density")));
+        pointer_view->upon(scales.empty() ? std::vector{1.0} : std::move(scales));
+        if (!std::ranges::equal(agents_here(), worn | std::views::keys)) dresses_agents();
     }
     // Those a place is kept for: each its number, by which it has its colour everywhere, and what it did last.
     void shows_agents() {
@@ -408,6 +449,63 @@ struct Interface::State {
                                          .set("last", did ? text_of(*last, "words") : std::string{}).set("done", !did || text_of(*last, "outcome") == "needs-answer" || (last->get("done") && last->get("done")->as_bool())).set("when", did ? text_of(*last, "when") : std::string{})});
         }
         put("agents", agents);
+    }
+
+    // The pointers agents have of their own, each where it is in its window: it goes along with that. Drawn as every participant
+    // is (omui's agent presence), by who it is and in their colour. One upon another screen the desktop draws itself.
+    void shows_pointers() {
+        auto* const presence = over.kernel_books().presence.get();
+        const auto* const all = facts.all.get("participants");
+        if (!presence) return;
+        const double now = over.now().count();
+        std::vector<std::string> here;
+        for (const auto& each : all && all->list() ? *all->list() : std::vector<Value>{}) {
+            const auto who = text_of(each, "who");
+            const auto place = place_in(each);
+            if (!place) continue;
+            presence->point(who, meng::agent::Pointed{.target = {"desktop", std::format("window/{}", static_cast<std::uint64_t>(number_of(each, "window")))}, .place = *place, .time = {}, .doing = text_of(each, "does")}, now);
+            here.push_back(who);
+        }
+        for (const auto& who : std::exchange(pointing, here))
+            if (!std::ranges::contains(here, who)) presence->point(who, std::nullopt, now);
+    }
+    std::vector<std::string> pointing;                                     // those who had one
+    // Each agent's pointer is the design's too, in its colour: a picture the theme names among its marks. With none, or one that
+    // cannot be seen so, it is omui's own.
+    std::map<std::string, std::optional<mrender::ImageRef>, std::less<>> worn;
+    std::set<std::string> agents_here() const {
+        std::set<std::string> out;
+        const auto* const     all = facts.all.get("places");
+        for (const auto& each : all && all->list() ? *all->list() : std::vector<Value>{})
+            if (auto actor = text_of(each, "actor"); actor.starts_with("agent:")) out.insert(std::move(actor));
+        return out;
+    }
+    void dresses_agents() {
+        const auto  before = std::exchange(worn, {});
+        std::string marks;
+        for (const auto& who : agents_here()) {
+            auto&      picture = worn[who];
+            const auto one = pointer_view->of(hex(omui::agent_ink(over.theme(), static_cast<std::size_t>(participant_of(who)))));
+            if (!one) continue;
+            picture = over.images().add(one->width, one->height, one->pixels);
+            marks += std::format(R"({}{}:{{"figure":{{"picture":"image:{}","box":[{},{}],"hot":[{},{}]}}}})", marks.empty() ? "" : ",", mlibs::quote::json("pointer:" + who), picture->id,
+                                 one->width / one->scale, one->height / one->scale, one->hot_x / one->scale, one->hot_y / one->scale);
+        }
+        auto layers = kTheme | std::ranges::to<std::vector<std::string>>();
+        if (const auto read = omui::theme::library().add(std::format(R"({{"$format":"theme@1","theme":{{"pointers":{{"overlay":true,"marks":{{{}}}}}}}}})", marks), "pointers"); read) layers.emplace_back("pointers");
+        else trouble(read.error().front().text());
+        if (const auto put = omui::theme::apply(over, layers); !put) trouble(put.error().text());
+        for (const auto& [who, picture] : before)
+            if (picture) over.images().remove(*picture);
+    }
+    // Where in its window a participant's pointer is, where it is upon this screen.
+    std::optional<meng::agent::Place> place_in(const Value& participant) const {
+        const auto* const at = participant.get("at");
+        const auto        window = std::ranges::find(facts.windows, static_cast<std::uint64_t>(number_of(participant, "window")), &Facts::Window::id);
+        if (!at || !at->list() || at->list()->size() != 2 || window == facts.windows.end()) return std::nullopt;
+        const auto x = (*at->list())[0].as_double(), y = (*at->list())[1].as_double();
+        if (x < 0 || y < 0 || x >= over.size().width || y >= over.size().height) return std::nullopt;
+        return meng::agent::Place{.at = {x - window->at.x, y - window->at.y}, .count = 2};
     }
 
     // An agent's act as it is done: its pointer goes to the window it is about, and the window answers (workbench.view).
@@ -431,6 +529,10 @@ struct Interface::State {
         meng::agent::Act act{.actor = actor, .kind = text_of(what, "outcome") == "needs-answer" ? ActKind::ask : !well ? ActKind::refuse : kind == kinds.end() ? ActKind::look : kind->second, .operation = operation, .targets = {}, .intent = text_of(what, "words"), .text = text_of(what, "words"), .at = now};
         if (operation == "desktop.look_at" && well) act.targets.push_back({"desktop", std::format("look_at/{}", actor)});
         else if (window > 0) act.targets.push_back({"desktop", std::format("window/{}", window)});
+        // What its own hand did is seen where that hand is.
+        if (const auto* const all = facts.all.get("participants"); operation == "desktop.input" && all && all->list())
+            for (const auto& each : *all->list())
+                if (text_of(each, "who") == actor && static_cast<std::int64_t>(number_of(each, "window")) == window) act.place = place_in(each).value_or(meng::agent::Place{});
         act.number = acts->begin(act), act.ended = now;
         acts->end(act);
     }
@@ -457,10 +559,16 @@ struct Interface::State {
         std::uint64_t id = 0;
         const auto    digits = std::string_view(what.target.at).substr(7);
         std::from_chars(digits.data(), digits.data() + digits.size(), id);
-        return drawn_at(id);
+        const auto at = drawn_at(id);
+        if (!at || !what.place || what.place->count != 2) return at;
+        return omui::Rect{at->x + static_cast<float>(what.place->at[0]), at->y + static_cast<float>(what.place->at[1]), 0, 0};
     }
     std::optional<omui::Rect> drawn_at(std::uint64_t id) const {
-        const auto rect_of = [](const Rect& r) { return omui::Rect{static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(r.width), static_cast<float>(r.height)}; };
+        // What lies upon another screen is not here: these layers are the first one's.
+        const auto rect_of = [size = over.size()](const Rect& r) -> std::optional<omui::Rect> {
+            if (r.x + r.width <= 0 || r.y + r.height <= 0 || r.x >= size.width || r.y >= size.height) return std::nullopt;
+            return omui::Rect{static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(r.width), static_cast<float>(r.height)};
+        };
         for (const auto& each : ways.at(over.now().count()))
             if (each.window == id) return rect_of(each.at);
         for (const auto& each : facts.windows)
@@ -558,7 +666,7 @@ struct Interface::State {
     void dress() {
         for (const auto add : {omui::themes::add_default, omui::themes::add_compact, omui::themes::add_neutral})
             if (const auto added = add(); !added) trouble(added.error().front().text());
-        const std::array<std::string, 2> layers{"neutral", "compact"};
+        const auto layers = kTheme | std::ranges::to<std::vector<std::string>>();
         for (auto* const runtime : {&ground, &over})
             if (const auto put = omui::theme::apply(*runtime, layers); !put) trouble(put.error().text());
     }
@@ -573,6 +681,7 @@ struct Interface::State {
     void colours() {
         const omui::Theme& theme = over.theme();
         std::string         line;
+        pointer_view->again();                                             // its colours are of the theme's too
         for (const auto& [part, colour] : {std::pair{"ground", "surface_variant"}, {"space", "background"}, {"title", "background"}, {"title_focused", "surface"}, {"ink", "text_muted"}, {"ink_focused", "text"}, {"edge", "border"}, {"close", "text_muted"}})
             line += std::format(R"({}"{}":"{}")", line.empty() ? "" : ",", part, hex(theme.color(colour)));
         desk->ask(std::format(R"({{"op":"interface.style","colours":{{{}}}}})", line));
@@ -617,9 +726,12 @@ Interface::~Interface() {
 void Interface::meets(Desk& desk) {
     state_->desk = &desk;
     desk.ask(std::format(R"({{"op":"interface.room","kept":[{},0,0,0]}})", state_->options.bar));
+    state_->pointer_view->meets(desk);
+    state_->follows_pointer();
     state_->colours();
 }
 void Interface::told(Facts facts) { state_->told(std::move(facts)); }
+void Interface::told(const PointerNow& pointer) { state_->told(pointer); }
 const std::vector<std::string>& Interface::troubles() const { return state_->troubles; }
 workbench::PluginHost& Interface::plugins() { return state_->plugins; }
 workbench::PluginDesign* Interface::design() { return state_->design.get(); }

@@ -39,3 +39,9 @@ export const time = { hours: 10, minutes: 7, text: "10:07" };
 const share = (part: number, of: number) => Math.round((part / of) * 10000) / 100;
 export const past = windows.filter((w) => w.shown).map((w) => ({ ...w, left: share(w.at[0], 1280), top: share(w.at[1], 800), across: share(w.at[2], 1280), down: share(w.at[3], 800) }));
 export const rows = (key: string, all: object[]) => all.map((fields, index) => ({ key: `${key}-${index}`, ...fields }));
+
+// A state of the pointer's view, light and dark: one of opensal's names (§6.5), pressed or looked for; an agent's in its colour.
+export const pointer = (name: string, state: { pressed?: boolean; sought?: boolean; ink?: string } = {}) => ({
+  theme: ["neutral", "compact"], width: 128, height: 128, signals: { pointer: { name, pressed: false, sought: false, ink: "", ...state } },
+  variants: { [`${name}-dark`]: { theme: ["neutral_dark", "compact"] } },
+});

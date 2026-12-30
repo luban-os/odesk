@@ -44,7 +44,8 @@ struct Facts {
         std::uint64_t run { 0 };                      // the number `admit` answered
         std::string   title;
         int           workspace { 0 };                // 0: free on the plane
-        layout::Rect  at;                             // upon the screen, its title with it, in logical pixels
+        std::uint32_t screen { 0 };                   // that has the most of it, while it is shown
+        layout::Rect  at;                             // among the screens, its title with it, in logical pixels
         std::uint32_t width { 0 }, height { 0 };      // of what the program draws, logical
         bool          shown { false }, focused { false }, floating { false }, maximized { false }, fullscreen { false }, put_away { false };
         bool          held { false };                 // in a person's hand: it goes with it
@@ -57,6 +58,16 @@ struct Facts {
         layout::Rect at;                              // upon the screen
         std::size_t  windows { 0 };
         bool         current { false };
+        std::uint32_t screen { 0 };                   // that shows it, in the workspace view
+    };
+    // One of the screens. Places are in logical pixels from the top left of the first, which has the desktop's interface; the
+    // others lie beside it, and each has its own density and pace.
+    struct Screen {
+        std::uint32_t number { 0 };
+        std::string   id, name;                       // by which it is known again when it comes back; and for a person
+        layout::Rect  at;
+        double        density { 1 }, refresh { 0 };   // device pixels for a logical one; pictures a second
+        int           workspace { 0 };                // the one it shows, in the workspace view
     };
     struct Program {
         std::uint64_t run { 0 };
@@ -77,10 +88,20 @@ struct Facts {
         bool                        stays { false };          // until somebody has dealt with it; others go by themselves
         bool operator==(const LookAt&) const = default;
     };
+    // One beside the person who has a pointer and a keyboard of their own here (`Desktop::act`).
+    struct Participant {
+        std::string   who;                            // as openas writes one
+        double        x { 0 }, y { 0 };               // their pointer, upon the screen
+        WindowId      window { 0 };                   // it is upon; 0: none
+        std::string   does;                           // now: "point", "press", "drag", "scroll", "key", "text"; empty: nothing
+        std::uint64_t acts { 0 };                     // steps they have done
+        bool operator==(const Participant&) const = default;
+    };
     std::uint64_t          version { 0 };             // another whenever anything here is
     std::string            view;                      // "workspace" or "wuxian"
     layout::Camera         camera;
-    layout::Size           screen;                    // logical pixels
+    layout::Size           screen;                    // the first, logical pixels
+    std::vector<Screen>    screens;
     layout::Rect           trusted;                   // what the desktop keeps of it for what it says itself: nobody else draws there
     bool                   dark { false };            // how the person has it: light letters upon dark
     bool                   stopped { false };         // the agents are, by the person
@@ -88,6 +109,7 @@ struct Facts {
     std::uint64_t          log { 0 };                 // the last that was put on record (`Desktop::logged`)
     std::uint64_t          remarks { 0 };             // another whenever somebody remarked something, or a remark was settled
     std::vector<LookAt>    look_at;
+    std::vector<Participant> participants;
     std::vector<Workspace> workspaces;
     std::vector<Window>    windows;
     std::vector<Program>   programs;
@@ -135,6 +157,31 @@ struct Said {
     std::size_t   choice { 0 };                       // of its choices; of no and yes, 1 is yes
     bool operator==(const Said&) const = default;
 };
+// What an agent does as by a hand: with a pointer and a keyboard of its own, in one window. Several do at once, each in
+// their own window, and none of them moves the person's pointer or writes where the person does. One is carried out whole,
+// at the pace of a hand; upon the same program, one after another. The person is waited for and never waits: what they are
+// at work in is not touched, and what is done there ends where they come to it.
+struct Act {
+    struct Point { double x { 0 }, y { 0 }; };        // logical pixels of what the window draws, or of the screen
+    struct Press { std::uint32_t button { 0 }; int times { 1 }; };
+    struct Drag  { double x { 0 }, y { 0 }; std::uint32_t button { 0 }; };    // held from where the pointer is to there
+    struct Scroll { double right { 0 }, down { 0 }; };    // by the steps of a wheel
+    struct Key   { std::uint32_t symbol { 0 }, modifiers { 0 }; };            // struck with these held
+    struct Text  { std::string text; };               // where the program wants text
+    using Step = std::variant<Point, Press, Drag, Scroll, Key, Text>;
+    std::string       who;                            // as openas writes one
+    WindowId          window { 0 };                   // 0: the one that is seen where the first step points
+    std::vector<Step> steps;
+};
+// How far one came. Not whole: why; `person`, where it is for the person at the desktop, and in how long to ask again.
+struct Acted {
+    std::uint64_t        number { 0 };
+    std::size_t          steps { 0 };                 // that were done
+    std::string          why;                         // empty: all were
+    bool                 person { false };
+    std::chrono::duration<double> again { 0 };
+    WindowId             window { 0 };
+};
 // Its words, in the language of the person.
 struct Phrases {
     std::string stops { "Stop agents" }, goes_on { "Let agents go on" };
@@ -147,10 +194,14 @@ public:
     struct Options {
         std::string     title { "odesk" };            // where it is itself a window
         std::uint32_t   width { 1280 }, height { 800 };
+        std::uint32_t   screens { 1 };                // windows, each a screen of it
+        std::map<std::string, layout::Point> screens_at;    // where the person put them, by their id, and which is the first
+        std::string     first_screen;
         layout::Options layout;
         Writes          writes;                       // none: small Latin letters
         Style           style;
         Phrases         phrases;
+        std::chrono::nanoseconds pace { 16'000'000 }; // between two moments of an agent's hand (`act`)
     };
     // Upon a display that is asked for, where the system beneath has windows, and otherwise upon the first it has to be taken.
     static std::expected<std::unique_ptr<Desktop>, std::string> upon(const osal::Raise& display, Options options);
@@ -185,12 +236,14 @@ public:
     Facts         facts() const;
     std::uint64_t version() const;
 
-    // What there is to be seen now, or a part of it (logical pixels of the screen): blue, green, red, opacity, device pixels.
+    // What there is to be seen now upon the first screen, or in a part of one (logical pixels): blue, green, red, opacity, device
+    // pixels.
     struct Picture {
         std::vector<std::uint32_t> pixels;
         std::int32_t               width { 0 }, height { 0 };
     };
-    Picture picture(std::optional<layout::Rect> of = std::nullopt);
+    // `window`: of this one alone, and what lies upon it; nothing of others that are before it, and all of it where a screen ends.
+    Picture picture(std::optional<layout::Rect> of = std::nullopt, WindowId window = 0);
 
     // What can be asked of it; false where there is no such window, or it would change nothing.
     bool focus(WindowId window);
@@ -200,7 +253,12 @@ public:
     bool place(WindowId window, const layout::Rect& at);    // its title with it; false for one that a workspace arranges
     bool maximize(WindowId window, bool on);
     bool fullscreen(WindowId window, bool on);
-    bool show(int workspace);                         // made, where there is none of this number
+    // Made, where there is none of this number. `screen`: on which, the first where none is said; what that showed before goes
+    // to the one that had it.
+    bool show(int workspace, std::uint32_t screen = 0);
+    // Where a screen lies among the others, its top left; so that they touch and none lies over another it may go a little
+    // further. Or it is the first from now on, which has the desktop's interface.
+    bool put_screen(std::uint32_t screen, std::optional<layout::Point> at, bool first = false);
     bool step_back(bool wuxian);                      // the whole plane, or one workspace
     bool show_all();                                  // the whole plane, as far off as everything upon it needs
     bool look(const layout::Camera& camera);
@@ -220,6 +278,28 @@ public:
     void room(const layout::Insets& kept);
     void style(const Style& style);
     Style style() const;
+    // How the interface has the person's pointer drawn, by its name, upon screens where `scale` device pixels are a logical one.
+    // A name it gives none for is the provider's own, and what a program drew stays as that drew it.
+    struct PointerPicture {
+        std::string                name;
+        std::uint32_t              width { 0 }, height { 0 }, hot_x { 0 }, hot_y { 0 };    // device pixels
+        std::vector<std::uint32_t> pixels;                                                // 0xOORRGGBB, multiplied by the opacity
+    };
+    // `whole`: there are no others any more. `moves`: it draws the way from one to another, whose first picture is waited for a
+    // sixtieth of a second at the most. False, and nothing is other: one is of no such size.
+    bool pointers(double scale, std::vector<PointerPicture> pictures, bool whole, bool moves = false);
+    // The person's pointer now, for who draws it: of another `version` once it is other, and of another `moved` once it is
+    // elsewhere too.
+    struct PointerNow {
+        std::uint64_t version { 0 }, moved { 0 };
+        std::string   name;                           // none: there is no pointer, or one its program drew
+        bool          pressed { false };
+        bool          sought { false };               // it is shaken: its person looks for it
+        std::uint32_t screen { 0 };
+        double        scale { 1 };                    // of that screen
+        layout::Point at;                             // among the screens, logical pixels
+    };
+    PointerNow pointer() const;
 
     // What stands over everything. A press upon it counts where a person's own device made it and moved the pointer there,
     // and half a second after a question came: nobody answers one by a press that was meant for something else.
@@ -234,6 +314,13 @@ public:
         double        x { 0 }, y { 0 };               // in it, logical pixels; of the screen where it is no window
     };
     Pointed           pointed() const;
+
+    // Carried out as `turn` is called; its number. What came of one, said once, when it is over: `turn` ends when one is.
+    // Who did nothing for five minutes has no pointer here any more, and nobody but the person while they have them stopped.
+    std::uint64_t        act(Act does);
+    std::optional<Acted> acted(std::uint64_t number);
+    // The window that is seen there, by the screen's logical pixels; 0: none is.
+    WindowId             window_at(double x, double y) const;
 
     // A person's hand upon it, by a program: a check, or one that uses the desktop as a person does. Logical pixels.
     void points(double x, double y);

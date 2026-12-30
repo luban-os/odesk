@@ -34,7 +34,16 @@ export default defineOps({
       doc: "Everything of the interface is a plugin's file. Ask the interface (desktop.request without `window`) for plugin.sources, then `props` of a view's file for its text and the request that writes it; plugin.edit with `find` and `put` changes a stretch, several stretches or files are one edit (`files`), and what would not be shown is refused with nothing changed. A new plugin comes whole in one edit: `files` with its manifest `<name>/<name>.app.xdef.ts` and each view it names; the manifests here show the places (`places.desk`). Look at it with desktop.picture; `undo` of the answer takes it back. The bar, what finds and the notices are the person's way about: they are asked first.",
       steps: [
         { op: "desktop.request", says: { op: "plugin.sources" } },
-        { op: "desktop.request", says: { op: "props", subject: "plugin", at: "ground/ui/ground.view.xdef.ts" } },
+        { op: "desktop.request", says: { op: "props", subject: "plugin", at: "ground/ui/ground.ts" } },
+      ],
+    },
+    {
+      name: "work-in-a-window",
+      summary: "Use a program that has no operations of its own, while the person and other agents work beside",
+      doc: "Look at the window alone (desktop.picture with `window`), then desktop.input in it. For several requests in a row hold it first, so that no other agent comes between: `claim` with `subject` desktop and `at` window/<n>, and with `region` [x, y, width, height] a part of it, where others may use the rest; it ends by itself unless renewed, `release` gives it back. The person is never held.",
+      steps: [
+        { op: "desktop.find", words: "notes" },
+        { op: "desktop.picture", window: { $last: "/windows/0/window" } },
       ],
     },
     {
@@ -67,7 +76,7 @@ export default defineOps({
     {
       name: "desktop.state",
       effect: "read",
-      summary: "Everything on the desktop: the view, what is in `front`, the `current` workspace, the workspaces, the windows (number, title, program, workspace, place, how it stands), the programs and on whose behalf each runs, whether it is `dark`, whether agents are `stopped`, how many questions are `waiting`, what the person is asked to `look_at`, `log`, the last request on record (`log` lists them), and `remarks`, another number whenever somebody left a remark or settled one (`annotations` lists them). With `since`, whether anything is other than at that version, and nothing more where it is not",
+      summary: "Everything on the desktop: the view, the `screens`, each where it lies beside the first and which workspace it shows, what is in `front`, the `current` workspace, the workspaces, the windows (number, title, program, workspace, place, how it stands), the programs and on whose behalf each runs, whether it is `dark`, whether agents are `stopped`, how many questions are `waiting`, what the person is asked to `look_at`, the `participants`: agents with a pointer of their own, where it is and what it does; `log`, the last request on record (`log` lists them), and `remarks`, another number whenever somebody left a remark or settled one (`annotations` lists them). With `since`, whether anything is other than at that version, and nothing more where it is not",
       params: [{ name: "since", type: "integer", doc: "a `version` an answer gave", optional: true }],
       result: "json",
       cost: "instant",
@@ -118,10 +127,11 @@ export default defineOps({
     {
       name: "desktop.picture",
       effect: "read",
-      summary: "What a person sees now, as a PNG (base64): the whole desktop, a window, or a rectangle of the screen",
+      summary: "What a person sees now, as a PNG (base64): the whole desktop, or a rectangle of the screen; or a window alone with what it has open, whatever lies before it. A pixel divided by `scale`, and `from` added, is a place of `desktop.input` in it",
       params: [
-        { name: "window", type: "integer", doc: "only this window's place", optional: true },
-        { name: "region", type: "json", doc: "[x, y, width, height] of the screen, logical pixels", optional: true },
+        { name: "window", type: "integer", doc: "this window alone", optional: true },
+        { name: "region", type: "json", doc: "[x, y, width, height] of a screen, logical pixels", optional: true },
+        { name: "screen", type: "integer", doc: "all of this one, by its number in `screens` of desktop.state (none: the first)", optional: true },
       ],
       result: "json",
       cost: "bounded",
@@ -194,12 +204,29 @@ export default defineOps({
     {
       name: "desktop.show",
       effect: "reversible",
-      summary: "A workspace fills the screen; made where there is none of this number",
-      params: [{ name: "workspace", type: "integer", doc: "1 to 9" }],
+      summary: "A workspace fills a screen; made where there is none of this number. One that another screen shows changes places with what this one showed",
+      params: [
+        { name: "workspace", type: "integer", doc: "1 to 9" },
+        { name: "screen", type: "integer", doc: "which one, by its number in `screens` of desktop.state (none: the first)", optional: true },
+      ],
       result: "json",
       cost: "instant",
       undo: "the answer's `undo`: what was shown before",
       examples: [{ op: "desktop.show", workspace: 2 }],
+    },
+    {
+      name: "desktop.screen",
+      effect: "reversible",
+      summary: "Where a screen lies beside the others, as they stand before the person: a pointer goes from one to the next where they touch. Or which is the `first`, that has the desktop's interface; places everywhere are from its top left",
+      params: [
+        { name: "screen", type: "integer", doc: "its number in `screens` of desktop.state" },
+        { name: "at", type: "json", doc: "[x, y] of its top left, logical pixels; it goes no further than so that the screens touch and none lies over another", optional: true },
+        { name: "first", type: "boolean", doc: "it is the first from now on", optional: true },
+      ],
+      result: "json",
+      cost: "instant",
+      undo: "the answer's `undo`: where it was, or which was the first",
+      examples: [{ op: "desktop.screen", screen: 4, at: [-960, 0] }, { op: "desktop.screen", screen: 4, first: true }],
     },
     {
       name: "desktop.overview",
@@ -296,7 +323,7 @@ export default defineOps({
     {
       name: "desktop.level",
       effect: "reversible",
-      summary: "How far an agent goes unasked here: `observe` reads; `propose` and `edit` do what can be taken back; `open` does everything. The owner's and the admin's to say, never of oneself",
+      summary: "How far an agent goes unasked here: `observe` reads; `propose` and `edit` do what can be taken back; `open` does everything. The owner's and the admin's to say, never of oneself; to let one go further than the others is put to the owner",
       params: [
         { name: "agent", type: "string", doc: "its name" },
         { name: "level", type: "string", doc: "none: the level every agent of this desktop has", values: ["observe", "propose", "edit", "open"], optional: true },
@@ -309,7 +336,7 @@ export default defineOps({
     {
       name: "desktop.grants",
       effect: "read",
-      summary: "What agents may here beyond what each may unasked, who gave it and until when, and your own `position`: `owner`, `admin`, or none",
+      summary: "What agents may here beyond what each may unasked, who gave it, until when, and when it was `used` last; the kinds that are `left_to_admin`; and your own `position`: `owner`, `admin`, or none",
       params: [],
       result: "json",
       cost: "instant",
@@ -318,10 +345,10 @@ export default defineOps({
     {
       name: "desktop.grant",
       effect: "reversible",
-      summary: "Lets an agent do something unasked, from now on or for a time. The owner's and the admin's to say, never for oneself",
+      summary: "Lets an agent do something unasked, for a time or until it was not used for a week. It is the owner's to give, never for oneself. The admin gives what is of a kind the owner left to it (`left_to_admin` of desktop.grants); anything else it asks for is put to the owner, and the answer waits for theirs",
       params: [
         { name: "grant", type: "string", doc: "as openas writes one, `<agent>=<effect>@<operations>#<places>`: `agent:dev=external@desktop.close#desktop/window/3`" },
-        { name: "for", type: "number", doc: "how long, in seconds (none: until it is taken back)", optional: true },
+        { name: "for", type: "number", doc: "how long, in seconds (none: ninety days at the longest)", optional: true },
       ],
       result: "json",
       cost: "instant",
@@ -331,7 +358,7 @@ export default defineOps({
     {
       name: "desktop.take_back",
       effect: "reversible",
-      summary: "Takes a grant back; whoever had it is asked about again at once",
+      summary: "Takes a grant back; whoever had it is asked about again at once. One that the owner gave, the admin can only say is not wanted: the owner is asked",
       params: [{ name: "number", type: "integer", doc: "the grant's, as desktop.grants lists it" }],
       result: "json",
       cost: "instant",
@@ -416,15 +443,18 @@ export default defineOps({
     {
       name: "desktop.input",
       effect: "external",
-      summary: "As a person's hand does: a list of moves, presses, keys, upon the screen. For a program that has no operations of its own; what it does is not known here, and is not undone",
+      summary: "Work in a window with a pointer and a keyboard of your own: a list of steps, done whole and in order. The person's pointer and keyboard are not touched, and the window need not be before others. For a program that has no operations of its own (`desktop.request`); what it does is not known here, and is not undone. While the person is at work in that window it is refused with `held_by` and `retry_after`, and it ends where they come to it",
       params: [
-        { name: "does", type: "json", doc: "each one of {\"point\": [x, y]}, {\"press\": \"left\", \"times\": 1}, {\"key\": \"Ctrl+S\"}, {\"text\": \"…\"}; places in logical pixels of the window where `window` is given, else of the screen" },
-        { name: "window", type: "integer", doc: "the window the places are in; it is typed to first", optional: true },
+        { name: "does", type: "json", doc: "each one of {\"point\": [x, y]}, {\"press\": \"left\", \"times\": 1}, {\"drag\": [x, y]} from where the pointer is, {\"scroll\": [right, down]}, {\"key\": \"Ctrl+S\"}, {\"text\": \"…\"} where the program wants text; places in logical pixels of what the window draws, or of the screen without `window`. What a step opens is there for the next request" },
+        { name: "window", type: "integer", doc: "the window that is worked in; none: the one that is seen at the first `point`", optional: true },
       ],
       result: "json",
       cost: "bounded",
       undo: "none: what a program makes of it is the program's",
-      examples: [{ op: "desktop.input", window: 2, does: [{ point: [40, 30] }, { press: "left" }, { key: "Ctrl+S" }] }],
+      examples: [
+        { op: "desktop.input", window: 2, does: [{ point: [40, 30] }, { press: "left" }, { key: "Ctrl+S" }] },
+        { op: "desktop.input", window: 2, does: [{ point: [40, 30] }, { drag: [200, 30] }, { scroll: [0, 3] }] },
+      ],
     },
   ],
 });

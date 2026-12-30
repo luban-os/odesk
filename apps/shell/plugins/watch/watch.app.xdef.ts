@@ -6,7 +6,7 @@ export default defineApp({
   name: "watch",
   summary: "Who works at this desktop: each agent with what it did last, and what was done lately by anybody",
   version: "0.1.0",
-  places: { desk: { views: [{ id: "watch", view: "ui/watch.view.xdef.ts" }] } },
+  places: { desk: { views: [{ id: "watch", view: "ui/watch.ts" }] } },
   messages: {
     en: {
       title: "At work here",

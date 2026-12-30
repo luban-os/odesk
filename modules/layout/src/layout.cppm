@@ -365,7 +365,28 @@ public:
     // Workspace `id` as the workspace view shows it on another output of
     // `output`'s size, at its top-left (openwx 0.2 §2.6: an extending
     // output's own workspace); nothing for the current one or none.
-    std::vector<Placement> arrange_on(int id, Size output);
+    std::vector<Placement> arrange_on(int id, Size output, Insets reserved = {});
+    // The workspaces the extending outputs show now: a window of one can have
+    // the focus as one of the current workspace can, and one that is empty is
+    // not forgotten.
+    void beside(std::vector<int> shown) { beside_ = std::move(shown); }
+    // `does` as it is on the output of this size, and with so much of it kept, that shows workspace `id`:
+    // meanwhile that is the current one, arranged for it, and places are from
+    // its top-left.
+    template <class Does>
+    decltype(auto) on(int id, Size output, Insets reserved, Does&& does) {
+        struct Back {
+            Layout& of;
+            int current;
+            Size output;
+            Insets reserved;
+            std::vector<Placement> last;
+            std::vector<Frame> frames;
+            ~Back() { of.current_ = current, of.output_ = output, of.reserved_ = reserved, of.last_ = std::move(last), of.frames_ = std::move(frames); }
+        } back{*this, std::exchange(current_, id), output_, reserved_, last_, frames_};
+        arrange(output, reserved);
+        return std::forward<Does>(does)();
+    }
     // The window at a screen point, by the last arrangement (the top-most).
     std::optional<Id> at(double sx, double sy) const;
 
@@ -505,6 +526,7 @@ private:
     std::vector<Space> spaces_;         // by number
     std::vector<Free> free_;
     int current_ { 1 };
+    std::vector<int> beside_;           // shown by the extending outputs
     View view_ { View::workspace };
     Camera camera_;
     std::optional<Id> focus_;           // the window focused, wherever it is
@@ -560,6 +582,11 @@ struct Covered {
     bool operator==(const Covered&) const = default;
 };
 std::vector<Covered> covered(std::span<const Rect> back_to_front, Rect screen);
+
+// Outputs as they were wanted beside one another, so that a pointer goes from
+// each to the next: they touch along an edge and none overlaps another. The
+// first stays; each of the others, in their order, goes the least way.
+std::vector<Point> together(std::span<const Rect> wanted);
 
 // Where a stacked or floating window's frame may be (design 2026-10-21 §8.8,
 // 2026-10-24 §9.1): partly off the area, its title bar never above the top

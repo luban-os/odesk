@@ -1,7 +1,7 @@
 import { defineFixture } from "omui/viewdoc";
 import { rows, state, time, workspaces } from "../../../../tests/data/desk.ts";
 
-const empty = workspaces.map((each) => ({ ...each, current: each.workspace === 4 }));
+const empty = workspaces.map((each) => ({ ...each, current: each.workspace === 4, windows: each.workspace === 4 ? 0 : each.windows }));
 
 export default defineFixture({
   width: 1280,
