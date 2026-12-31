@@ -380,6 +380,36 @@ UTest Screens__AHandCarriesAWindowOverTheEdge{"Screens.AHandCarriesAWindowOverTh
     expect(sooner([&] { return one.density == 120; }));
 }};
 
+// Where this desktop is windows of another system, a place is told upon the window the pointer is over — and, while a button
+// is held, upon the window that holds it, though the place lies outside that one (openhal §6.11).
+UTest Screens__AHandCarriesAWindowFromOneWindowIntoAnother{"Screens.AHandCarriesAWindowFromOneWindowIntoAnother", tag{"screens"}, [] {
+    Desk    desk;
+    Program one{*desk.desktop, "one", kRed};
+    auto&   d = *desk.desktop;
+    expect(d.place(one.facts().id, {1380, 100, 400, 326}) && one.lies({1380, 100, 400, 326}));
+    // A place of the whole desktop, as the window `by` would say it: the left one has 1280x800 pixels at 0,0, the right one
+    // 1920x1200 at 1280,0 at twice the density.
+    const auto at = [&](std::uint32_t by, double x, double y) {
+        const bool left = by == desk.left();
+        const auto px = left ? x : (x - 1280) * 2, py = left ? y : y * 2;
+        const auto axis = [](double pixel, int of) { return static_cast<std::uint32_t>(static_cast<std::int32_t>(std::lround(pixel * 32767 / (of - 1)))); };
+        desk.beneath.points(by, axis(px, left ? 1280 : 1920), axis(py, left ? 800 : 1200));
+    };
+    const auto button = [&](std::uint32_t by, bool down) { desk.beneath.presses(by, {{ev::key, ev::left, down ? 1 : 0}}); };
+    // By its title, out of the right window to its left: every place is the right one's, less than nothing across it.
+    at(desk.right(), 1480, 112), button(desk.right(), true);
+    for (const double x : {1400.0, 1200.0, 900.0, 500.0}) at(desk.right(), x, 112 + (1480 - x) / 10);
+    button(desk.right(), false);
+    expect(one.lies({400, 198, 400, 326})) << said(one);
+    expect(one.facts().screen == desk.left()) << one.facts().screen;
+    // And back, out of the left window to its right: more than the whole of it across.
+    at(desk.left(), 500, 210), button(desk.left(), true);
+    for (const double x : {900.0, 1200.0, 1400.0, 1480.0}) at(desk.left(), x, 210 - (x - 500) / 10);
+    button(desk.left(), false);
+    expect(one.lies({1380, 100, 400, 326})) << said(one);
+    expect(one.facts().screen == desk.right()) << one.facts().screen;
+}};
+
 UTest Screens__ADragUponTheOtherScreenIsArrangedThere{"Screens.ADragUponTheOtherScreenIsArrangedThere", tag{"screens"}, [] {
     Desk    desk{odesk::layout::Rule::tile};
     Program one{*desk.desktop, "one", kRed}, two{*desk.desktop, "two", kGreen};

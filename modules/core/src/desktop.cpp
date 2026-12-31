@@ -196,7 +196,11 @@ struct Participant {
 };
 
 // Of a place upon an axis, the nearest pixel of so many; and the other way.
-std::int32_t pixel_of(std::int32_t value, std::int32_t of) { return static_cast<std::int32_t>((std::int64_t{value} * (of - 1) + input::kAxisMost / 2) / input::kAxisMost); }
+// (Less than nothing, or more than the whole: where a held pointer has left the window that tells of it.)
+std::int32_t pixel_of(std::int32_t value, std::int32_t of) {
+    const auto across = std::int64_t{value} * (of - 1);
+    return static_cast<std::int32_t>((across + (across < 0 ? -input::kAxisMost : input::kAxisMost) / 2) / input::kAxisMost);
+}
 std::int32_t axis_of(std::int32_t pixel, std::int32_t of) {
     const auto last = std::max(of - 1, 1);
     return static_cast<std::int32_t>((std::int64_t{std::clamp(pixel, 0, last)} * input::kAxisMost + last / 2) / last);
@@ -1318,7 +1322,10 @@ struct Desktop::State {
         if (const auto* const s = shape(by.over); s && std::exchange(by.told_at, place_upon(by, *s)) != by.told_at) report(*program(by.over.program), by.told_at, when);
     }
     void pointed(Participant& by, std::uint32_t display, std::span<const Event> events, std::uint64_t when) {
-        if (auto* const on = screen(display); on && on != by.on) by.on = on;    // its places are of that one
+        // Places are told upon a screen: the one the pointer is over or, where another system's windows are the screens and a
+        // button holds it, one it has left (openhal §6.11).
+        auto* const told = screen(display);
+        if (!by.on) by.on = told;
         std::int32_t right = 0, down = 0;
         std::optional<std::int32_t> to_x, to_y;
         std::vector<Event> turns;
@@ -1326,8 +1333,12 @@ struct Desktop::State {
             if (e.type == ev::rel && e.code == ev::rel_x) right += e.value;
             else if (e.type == ev::rel && e.code == ev::rel_y) down += e.value;
             else if (e.type == ev::rel) turns.push_back(e);
-            else if (e.type == ev::abs && e.code == ev::abs_x) to_x = pixel_of(e.value, by.on->width);
-            else if (e.type == ev::abs && e.code == ev::abs_y) to_y = pixel_of(e.value, by.on->height);
+            else if (e.type == ev::abs && e.code == ev::abs_x) to_x = pixel_of(e.value, (told ? told : by.on)->width);
+            else if (e.type == ev::abs && e.code == ev::abs_y) to_y = pixel_of(e.value, (told ? told : by.on)->height);
+        }
+        if (told && told != by.on && (to_x || to_y)) {                     // said of the screen it is upon, which `moves` goes from
+            const auto [x, y] = told->of(*by.on, by.x, by.y);
+            std::tie(to_x, to_y) = by.on->of(*told, to_x.value_or(x), to_y.value_or(y));
         }
         const auto* const holder = &by == &person ? shape(by.typed_to) : nullptr;
         if (holder && holder->holds) {                                     // it stays where it is, and its motion is told alone

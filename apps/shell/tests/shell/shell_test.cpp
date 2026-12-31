@@ -29,12 +29,23 @@ struct StandIn final : Desk {
     std::vector<std::string>                            asked;
     std::map<std::string, std::string, std::less<>>     answers;    // by what a request begins with
     std::vector<std::pair<std::uint64_t, std::vector<Drawn>>> presented;
+    std::string                                         late;       // what contains this is answered when `answers_now` is called
+    std::vector<std::function<void()>>                  owed;
     void ask(std::string line, std::function<void(const Answer&)> then) override {
         asked.push_back(line);
         if (!then) return;
+        Value said;
         for (const auto& [begins, data] : answers)
-            if (line.contains(begins)) return then({.done = true, .data = omui::parse_json(data).value_or(Value{}), .error = {}});
-        then({.done = true, .data = {}, .error = {}});
+            if (line.contains(begins)) {
+                said = omui::parse_json(data).value_or(Value{});
+                break;
+            }
+        const auto answer = [then = std::move(then), said = std::move(said)] { then({.done = true, .data = said, .error = {}}); };
+        if (!late.empty() && line.contains(late)) return owed.push_back(answer);
+        answer();
+    }
+    void answers_now() {
+        for (const auto& each : std::exchange(owed, {})) each();
     }
     void present(std::uint64_t version, std::vector<Drawn> windows) override { presented.emplace_back(version, std::move(windows)); }
     std::optional<bool> follows;                                           // the pointer: and where it is
@@ -273,6 +284,8 @@ UTest Shell__WhoWorksHereAndWhatTheyDid{"Shell.WhoWorksHereAndWhatTheyDid", tag{
     table.over.settle(omui::seconds(1));
     expect(table.desk.times(R"("op":"interface.type","on":true)") == 1) << "what is open is typed to";
     expect(table.shows("Bring the window “A letter” to the front") && table.shows("ada"));
+    // And it stands among what was done lately, not only beside the one who did it.
+    expect(!table.over.find("watch.nothing").valid()) << "the list of what was done is empty";
     // What an agent does while a person looks is seen: its pointer comes to the window.
     table.desk.answers["desktop.log"] = R"({"last":8,"log":[{"number":8,"actor":"agent:ada","name":"ada","operation":"desktop.focus","words":"Bring the window “A letter” to the front","outcome":"done","done":true,"text":"","window":1,"at":36001}]})";
     table.interface.told(facts(3, window(1, "A letter", "[0,36,800,564]", true), 8));
@@ -287,6 +300,34 @@ UTest Shell__WhoWorksHereAndWhatTheyDid{"Shell.WhoWorksHereAndWhatTheyDid", tag{
     table.over.settle(omui::seconds(1));
     expect(!table.over.find("watch.panel").valid());
     expect(table.desk.times(R"("on":false)") == 1) << table.desk.asked.back();
+}};
+
+// Over a socket an answer comes later: the record moves on again while the reading of it is under way.
+UTest Shell__TheRecordReadTwiceIsListedOnce{"Shell.TheRecordReadTwiceIsListedOnce", tag{"shell"}, [] {
+    Table table;
+    table.desk.answers["desktop.log"] = R"({"last":8,"log":[{"number":7,"actor":"agent:ada","name":"ada","words":"Bring the window “A letter” to the front","outcome":"done","done":true,"text":"","window":1,"at":35990},{"number":8,"actor":"agent:ada","name":"ada","words":"Close the window “A list”","outcome":"done","done":true,"text":"","window":0,"at":35991}]})";
+    table.desk.late = "desktop.log";
+    table.interface.told(facts(2, window(1, "A letter", "[0,36,800,564]", true), 7));
+    table.interface.told(facts(3, window(1, "A letter", "[0,36,800,564]", true), 8));
+    expect(table.desk.times("desktop.log") == 2);
+    table.desk.answers_now();
+    table.over.settle(omui::seconds(1));
+    expect(table.over.click("bar.agents"));
+    table.over.settle(omui::seconds(1));
+    expect(!table.over.find("watch.nothing").valid() && table.shows("Close the window “A list”")) << "what was done is listed";
+    expect(table.interface.troubles().empty()) << (table.interface.troubles().empty() ? "" : table.interface.troubles().front());
+}};
+
+// Whatever view a person opens goes by Escape, as what finds does.
+UTest Shell__EscapeShutsAView{"Shell.EscapeShutsAView", tag{"shell"}, [] {
+    Table table;
+    for (const auto& [view, part] : {std::pair{"replay", "replay.card"}, {"watch", "watch.panel"}}) {
+        expect(table.does("interface.open", Value{}.set("view", std::string(view))) && table.over.find(part).valid()) << view << " is open";
+        table.over.key(omui::Key::escape);
+        table.over.settle(omui::seconds(1));
+        expect(!table.over.find(part).valid()) << view << " is shut";
+    }
+    expect(table.desk.times(R"("on":false)") == 2) << "and the keys are the windows' again";
 }};
 
 // The pointer an agent has of its own is seen where it is, goes along with its window, and is gone when it is let go.
