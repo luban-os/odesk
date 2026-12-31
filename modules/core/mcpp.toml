@@ -29,7 +29,7 @@ osal.screen      = { git = "https://github.com/luban-os/osal.git", rev = "c41140
 openlifa.opensal = "0.8.2"
 openlifa.openhal = "0.7.0"
 mcpplibs.openkal = ">=0.27.1, <0.28.0"
-openhal.link     = { git = "https://github.com/luban-os/ohal.git", rev = "4ff5b559644b5f34469b329409dcdd52a730fc3c" }
+openhal.link     = { git = "https://github.com/luban-os/ohal.git", rev = "d291b6ddd43033229471657f1ca553dc5aa03e90" }
 
 [test]
 programs = "directory"

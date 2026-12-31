@@ -3,3 +3,4 @@ target/
 mcpp.lock
 compile_commands.json
 .mstudio/
+.xlings/
